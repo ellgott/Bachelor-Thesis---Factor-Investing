@@ -1,0 +1,2 @@
+In this directory, different sets of training + validation data is stored. Different paramteres will be active, so remember to specify what differs the sets from one another. 
+
