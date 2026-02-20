@@ -2,3 +2,4 @@ The groups first model, developed and tested during the last two weeks of febuar
 
 Första modellen ger output för closing varje månad ett år framöver. 
 Eller om det blir bättre bara näst års värde.
+Gärna en osäkerhet också
