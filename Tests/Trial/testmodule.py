@@ -14,7 +14,7 @@ close = []
 dy = 365
 
 
-with open("./TSLA.csv") as f:
+with open("TSLA.csv") as f:
 
     for line in f:
         if 'Open' in line:
@@ -30,9 +30,6 @@ y = []
 for i, pred in enumerate(close):
     y.append(close[i:i+dy])
 
-
-
-# Want the model to predict five days ahead, ie the correct answer is y[date:date+5]
 
 
 class TrialModel():
@@ -68,7 +65,7 @@ if __name__ == '__main__':
     prediction = Trial.makePrediction()
 
     n = int(np.floor(len(X)*0.8))
-    plt.plot(dates, close)
+    plt.plot(dates, close) # True closing price every day
 
     for i, pred in enumerate(prediction):
         
@@ -76,7 +73,8 @@ if __name__ == '__main__':
 
         if i % 50 != 0: # Just every ... prediction
             continue
-        if len(date) != len(pred): # Skip the last for some reason
+
+        if len(date) != len(pred): # Skip the last because shape is off for some reason
             continue
 
         plt.plot(date, pred) # A yearly prediction
