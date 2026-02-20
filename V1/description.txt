@@ -1,1 +1,4 @@
 The groups first model, developed and tested during the last two weeks of febuary. Tests saved in MLFlow.
+
+Första modellen ger output för closing varje månad ett år framöver. 
+Eller om det blir bättre bara näst års värde.
