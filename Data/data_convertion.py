@@ -1,0 +1,42 @@
+import json
+
+file_path = 'f82rijiwafpanw3z.csv' 
+
+data = []
+
+with open(file_path, 'rb') as f:
+    for line in f:
+        data.append(line.decode('utf-8').strip().split(','))
+
+idx = data[0].index('gvkey')  
+headers = {header for header in data[0] if header != 'gvkey'} # Tar ut rubriker
+keys = {data[i][idx] for i in range(len(data)) if data[i][idx] != 'gvkey'} # Tar ut corp ID, unika värden
+
+data_dic = {key: {head:[data[i+1][data[0].index(head)] if data[i+1][data[0].index(head)] != '' else 'NaN' for i in range(len(data)-1)] for head in headers} for key in keys}
+
+#with open("data_dics_3.js", "w", encoding="utf-8") as f:
+#    f.write("const data_f82 = ")
+#    json.dump(data_dic, f, ensure_ascii=False, indent=2)
+#    f.write(";")
+
+file_path = 'izqa0jrm6f5k4clx.csv' 
+
+data = []
+
+with open(file_path, 'rb') as f:
+    for line in f:
+        data.append(line.decode('utf-8').strip().split(','))
+
+idx = data[0].index('PERMCO')  
+headers = {header for header in data[0] if header != 'PERMCO'}
+keys = {data[i][idx] for i in range(len(data)) if data[i][idx] != 'PERMCO'}
+
+data_dic = {key: {head:[data[i+1][data[0].index(head)] if data[i+1][data[0].index(head)] != '' else 'NaN' for i in range(len(data)-1)] for head in headers} for key in keys}
+
+#with open("data_izq.js", "w", encoding="utf-8") as f:
+#    f.write("const data_izqa = ")
+#    json.dump(data_dic, f, ensure_ascii=False, indent=2)
+#    f.write(";")
+
+# Finns ett korresponderande datum till varje värde då alla listor har samma length inom samma key
+# Ligger under data_dic[id][datadate]
