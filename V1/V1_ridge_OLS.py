@@ -13,7 +13,7 @@ from sklearn.linear_model import RidgeCV, Ridge
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
-# ║  CONFIG – Ändra sökvägar här om filerna ligger någon annanstans          ║
+# ║  CONFIG – Ändra sökvägar här om filerna ligger någon annanstans           ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
 CRSP_PATH      = "random50sp500crsp-1.csv"
@@ -31,7 +31,7 @@ RIDGE_CV_ALPHAS = np.logspace(-3, 3, 50)  # sökrymd om CV används
 
 
 # ╔═══════════════════════════════════════════════════════════════════════════╗
-# ║  RIDGE REGRESSION HELPER                                                ║
+# ║  RIDGE REGRESSION HELPER                                                  ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
 def run_ridge(X_df: pd.DataFrame, y: pd.Series,
