@@ -1,2 +1,5 @@
 Gruppems testmodeller inför projektsammanslagning
 
+En enkel modell som förutspår en månad framåt i tiden. Modellen använder ridge regression.
+
+Filen "monthly_with_quarterly.csv" är ej korrekt mergad. Tickers har använts för sammanslagningen.
