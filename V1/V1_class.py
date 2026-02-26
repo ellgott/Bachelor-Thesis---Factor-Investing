@@ -22,7 +22,7 @@ rounding_decimals      = 5         # Avrundning i slutresultat
 # Sätts till ett tal (t.ex. 1.0) → fast alfa utan CV
 
 ridge_alpha    = None      # None = auto-CV, eller float för fast alfa
-ridge_cv_alphas = np.logspace(-3, 3, 50)  # sökrymd om CV används
+ridge_cv_alphas = np.logspace(-3, 3, 50)  # sökrymd om CV använd
 
 
 class RidgeModel():
