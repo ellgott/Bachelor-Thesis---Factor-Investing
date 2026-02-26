@@ -25,8 +25,8 @@ data_dic = {
     for key in keys
 }
 
-with open("COMPUSTAT.js", "w", encoding="utf-8") as f:
-    json.dump(data_dic, f, ensure_ascii=False, indent=2)
+with open("compustat.js", "w", encoding="utf-8") as f:
+   json.dump(data_dic, f, ensure_ascii=False, indent=2)
 
 file_path = 'izqa0jrm6f5k4clx.csv' 
 
@@ -36,10 +36,10 @@ with open(file_path, 'rb') as f:
     for line in f:
         data.append(line.decode('utf-8').strip().split(','))
 
-idx = data[0].index('PERMCO')
-keys = {data[i][idx] for i in range(len(data)) if data[i][idx] != 'PERMCO'}
+idx = data[0].index('PERMNO')
+keys = {data[i][idx] for i in range(len(data)) if data[i][idx] != 'PERMNO'}
 
-headers = {header for header in data[0] if header != 'PERMCO'}
+headers = {header for header in data[0] if header != 'PERMNO'}
 
 
 data_dic = {
@@ -53,6 +53,8 @@ data_dic = {
     }
     for key in keys
 }
+
+
 
 
 with open("CRSP.js", "w", encoding="utf-8") as f:
