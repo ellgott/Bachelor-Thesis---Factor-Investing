@@ -28,13 +28,18 @@ import json
 #with open("compustat.js", "w", encoding="utf-8") as f:
 #   json.dump(data_dic, f, ensure_ascii=False, indent=2)
 
-file_path = 'CRSP_1.csv' 
+file_path = 'crsp_2.csv' 
 
 data = []
 
 with open(file_path, 'rb') as f:
-    for line in f:
-        data.append(line.decode('utf-8').strip().split(','))
+    for i, line in enumerate(f):
+        if 0 < i < 3*10**5:
+            continue
+        else:
+            data.append(line.decode('utf-8').strip().split(','))
+            if i > 4*10**5:
+                break
 
 idx = data[0].index('PERMNO')
 keys = {data[i][idx] for i in range(len(data)) if data[i][idx] != 'PERMNO'}
@@ -54,23 +59,10 @@ data_dic = {
     for key in keys
 }
 
-def convertToFloat(d):
-    try:
-        result = float(d)
-    except ValueError:
-        result = 'NaN'
-    return result
-
-float_dic = {key: {
-                head: [
-                    convertToFloat(d)
-                 for d in data_dic[key][head]] for head in headers} for key in keys
-}
-print(float_dic['22293']['date'][:10])
 
 #'RETX', 'DLPRC', 'PRC', 'NCUSIP', 'SHRCD', 'RET', 'ASK', 'date', 'COMNAM', 'CUSIP', 'ASKHI', 'PERMCO', 'BID', 'DLPDT', 'SPREAD', 'SICCD', 'VOL', 'CFACSHR', 'TICKER', 'EXCHCD', 'DLSTCD', 'DLAMT', 'DLRET', 'CFACPR', 'NAICS'])
 
-with open("CRSP_float_1.js", "w", encoding="utf-8") as f:
+with open("CRSP_2_iv.js", "w", encoding="utf-8") as f:
     json.dump(data_dic, f, ensure_ascii=False, indent=2)
 
 #Finns ett korresponderande datum till varje värde då alla listor har samma length inom samma key
