@@ -35,17 +35,41 @@ class RidgeModel():
         self.parametres = parameters # Välj paramterar
         self.time_span = time_span # Välj tidsfönster
         self.dt = dt
+    
+    def _convertToFloat(self,d):
+        try:
+            result = float(d)
+        except ValueError:
+            result = 'NaN'
+        return result
+        
+    def buildFloatMatrice(self):
+
+        self._buildMatrice() # Börjar med att bygga matris för alla valda paramterar
+
+        self.float_X = self.X
+        self.float_y = self.y
+
+        float_rows = []
+        for row in self.float_X:
+            float_row = [self._convertToFloat(d) for d in row]
+            if 'NaN' not in float_row:
+                float_rows.append(float_row)
+        
+        self.float_X = np.row_stack(float_rows)
+        self.float_y = [float(d) for d in self.float_y]
+
         
 
-    def _prepareRidge(self):
+    def _buildMatrice(self):
         """Bygger flera träningsmatriser som vi kan konkatera"""
 
         # Bygger matris av mätpunkter och array av mätvärden
         columns = []
         y = []
 
+
         for key in self.crisp_dic.keys():
-            next_company = False
 
             company = self.crisp_dic[key]
             dates = company['date']
@@ -62,16 +86,13 @@ class RidgeModel():
 
                 add = False # Om en hel array av paramterar kan läggas till så blir denna True
 
-                if next_company == True: # Om ett av företagen saknar fullständiga värden, hoppar vi över det.
-                    continue
-
                 column = []
 
                 for param in self.parametres:
 
                     if company[param][i] == 'NaN':
-                        print(f'{key} has no {param} in {dates[i]}')
-                        break
+                        print(f'{key} has no {param} in {dates[i]}') 
+                        break # Om ett av företagen saknar fullständiga värden i en mätpunkt, hoppar vi över det.
 
                     else:
                         column.append(company[param][i])
