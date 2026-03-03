@@ -12,8 +12,9 @@ Test.chooseParametres(parametres, time_span, dt)
 # Kan också hämta ut matris av alla parametrar (dvs inte på float-form)
 Test.buildFloatMatrice() 
 
+
 print('Vår matris:')
-print(Test.float_X) # Visar hur vår matris ser ut
+print(Test.X) # Visar hur vår matris ser ut
 
 print('Korrekta mätvärden:')
 print(Test.float_y[:100]) # Printar bara 100 första y-värdena
