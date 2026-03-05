@@ -159,7 +159,6 @@ class FactorInvestingModel():
 
         return model
 
-
     def _runLasso(self):
         if not hasattr(self, 'float_X') or not hasattr(self, 'float_y'):
             self.buildFloatMatrice() # Bygger matriser om de inte redan finns
@@ -177,7 +176,6 @@ class FactorInvestingModel():
 
         return model
         
-
     def runTraning(self):
         pass   
 
@@ -204,6 +202,7 @@ class FactorInvestingModel():
 
         if date not in dates:
             raise ValueError(f"Date {date} not found for company {company}.")
+        
         
         i = dates.index(date)
 

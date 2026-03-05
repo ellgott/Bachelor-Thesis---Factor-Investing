@@ -14,12 +14,8 @@ parametres = [
     Parameter.EXCHCD.value,
     Parameter.SICCD.value, 
     Parameter.VOLATILITET.value,
-    Parameter.RET.value,
-    Parameter.BID.value,
-    Parameter.ASK.value,
-    Parameter.CFACPR.value
 ]
-reg = regressionType.OLS
+reg = regressionType.Lasso
 
 time_span = ['2017-01-31', '2023-02-28'] 
 dt = 3 # Hur många månader fram ska modellen förutspå?
@@ -34,7 +30,9 @@ Test.buildFloatMatrice()
 reg.run(Test)
 
 # -----------------------------------------------------------------------------------
-# Skapar en prediktion för en specifik aktie och datum
+# Skapa
+# 
+# r en prediktion för en specifik aktie och datum
 # -----------------------------------------------------------------------------------
 """
 prediktion = Test.makePred(company="AAPL", date="2023-02-28")
