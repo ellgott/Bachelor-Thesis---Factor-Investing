@@ -8,11 +8,6 @@ from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV
 import warnings
 warnings.filterwarnings("ignore")
 
-# Skapar filvägar 
-BASE_DIR = Path(__file__).resolve().parent.parent
-json_crisp = BASE_DIR / "Data" / "data_izq.js"
-json_compustat = BASE_DIR / "Data" / "data_f82.js"
-
 # To do:
 # Ändrade i y-arrayen - kolla upp så att det funkar
 # Konkatera fler matriser/dictionaries?
@@ -24,7 +19,7 @@ class FactorInvestingModel():
     def __init__(self):
 
         BASE_DIR = Path(__file__).resolve().parent.parent # Hämta data ur mappen Data/ och sätter home-directory till föregående mapp
-        json_crisp = BASE_DIR / "Data" / "CRSP.js"
+        json_crisp = BASE_DIR / "Data" / "CRSP_1.js"
         json_compustat = BASE_DIR / "Data" / "compustat.js"
 
         with open(json_crisp, "r", encoding="utf-8") as f:
