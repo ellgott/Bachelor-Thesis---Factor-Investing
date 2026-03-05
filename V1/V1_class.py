@@ -12,6 +12,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 json_crisp = BASE_DIR / "Data" / "data_izq.js"
 json_compustat = BASE_DIR / "Data" / "data_f82.js"
 
+# To do:
+# Ändrade i y-arrayen - kolla upp så att det funkar
+# Konkatera fler matriser/dictionaries?
+# Fixa så att den kollar efter i+dt st gubbar så vi slipper index-fel
+
+
 class RidgeModel():
 
     def __init__(self):
@@ -62,7 +68,7 @@ class RidgeModel():
         
 
     def _buildMatrice(self):
-        """Bygger flera träningsmatriser som vi kan konkatera"""
+        """Bygger matriser med alla valda parametrar i det valda tidsspannet"""
 
         # Bygger matris av mätpunkter och array av mätvärden
         columns = []
@@ -93,7 +99,7 @@ class RidgeModel():
                     if company[param][i] == 'NaN':
                         print(f'{key} has no {param} in {dates[i]}') 
                         break # Om ett av företagen saknar fullständiga värden i en mätpunkt, hoppar vi över det.
-
+                                # Bugg: Kan rensa bort giltiga värden här som ändå hade kunnat användas senare i float-matris
                     else:
                         column.append(company[param][i])
                     
@@ -102,7 +108,7 @@ class RidgeModel():
 
                 if add == True:
                     columns.append(column)
-                    y.append(company['PRC'][i+self.dt]) # Stängningspris om dt månader
+                    y.append(float(company['PRC'][i+self.dt])/float(company['PRC'][i]) - 1.0) # Procentuell förändring om dt månader
         
         self.X = np.column_stack(columns)
         self.y = np.array(y)
