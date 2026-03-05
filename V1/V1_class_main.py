@@ -81,6 +81,7 @@ class FactorInvestingModel():
 
             company = self.crisp_dic[key]
             dates = company['date']
+            #company.keys() #TODO
 
             if self.time_span[0] in dates and self.time_span[1] in dates: # Har företaget mätdata i dessa punkter
                 idx_start = dates.index(self.time_span[0])
@@ -114,7 +115,7 @@ class FactorInvestingModel():
         
         # self.X = np.column_stack(columns)
         # self.y = np.array(y)
-        self.X = np.asarray(columns, dtype=object)
+        self.X = np.asarray(columns, dtype=object) # TODO kolla vidare
         self.y = np.asarray(y, dtype=float)
 
     def _runRidge(self):

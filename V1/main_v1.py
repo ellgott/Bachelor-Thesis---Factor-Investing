@@ -17,7 +17,7 @@ parametres = [
 ]
 reg = regressionType.Lasso
 
-time_span = ['2017-01-31', '2023-02-28'] 
+time_span = ['2017-01-31', '2023-02-28'] # TODO lägg till så att "alla" datum funkar
 dt = 3 # Hur många månader fram ska modellen förutspå?
 
 # -----------------------------------------------------------------------------------
