@@ -62,8 +62,8 @@ data_dic = {
 
 #'RETX', 'DLPRC', 'PRC', 'NCUSIP', 'SHRCD', 'RET', 'ASK', 'date', 'COMNAM', 'CUSIP', 'ASKHI', 'PERMCO', 'BID', 'DLPDT', 'SPREAD', 'SICCD', 'VOL', 'CFACSHR', 'TICKER', 'EXCHCD', 'DLSTCD', 'DLAMT', 'DLRET', 'CFACPR', 'NAICS'])
 
-with open("CRSP_2_iv.js", "w", encoding="utf-8") as f:
-    json.dump(data_dic, f, ensure_ascii=False, indent=2)
+#with open("CRSP_2_iv.js", "w", encoding="utf-8") as f:
+#    json.dump(data_dic, f, ensure_ascii=False, indent=2)
 
 #Finns ett korresponderande datum till varje värde då alla listor har samma length inom samma key
 #Ligger under data_dic[id][datadate]
