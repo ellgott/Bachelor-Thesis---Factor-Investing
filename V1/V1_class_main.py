@@ -76,7 +76,6 @@ class FactorInvestingModel():
         columns = []
         y = []
 
-
         for key in self.crisp_dic.keys():
 
             company = self.crisp_dic[key]
@@ -180,7 +179,7 @@ class FactorInvestingModel():
     def runTraning(self):
         pass   
 
-    def makePred(self, company: str, date: str):
+    def makePred(self, company: str, date: str): # TODO Gör storskalig prediktion
         """
         Args:
             company (str): Företagets namn eller ticker-symbol
@@ -233,7 +232,21 @@ class FactorInvestingModel():
 
         return pred_return, pred_price
     
-    def validation(self):
+    def model_validation(self):
+        """
+        En validation som ska kolla hur bra de olika modellerna med olika parametrar är. Ska 
+        ta träningsdata från start och exv till 2020, och sedan ska valideringsdata från 2021
+        och framåt användas för att validera modellen
+        """
+        if not hasattr(self, 'float_X') or not hasattr(self, 'float_y'):
+            self.buildFloatMatrice() # Bygger matriser om de inte redan finns
+
+        # Skapar np-array om obj ej är en array
+        X = np.asarray(self.float_X, dtype=float) 
+        y = np.asarray(self.float_y, dtype=float)
+
+        # TODO behöver nog ändra i matris-funktionerna för att spara värden vid varje tidpunkt
+
         pass 
         
 
