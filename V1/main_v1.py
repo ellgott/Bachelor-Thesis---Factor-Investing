@@ -1,4 +1,4 @@
-from V1_class_Gabriella import FactorInvestingModel
+from V1_class_main import FactorInvestingModel
 from Parametrar_enum import Parameter, regressionType
 
 # -----------------------------------------------------------------------------------
