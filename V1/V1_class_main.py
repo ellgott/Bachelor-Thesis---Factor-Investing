@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import json
 from pathlib import Path
 from typing import Tuple, Dict
-from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV
+from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet
 import warnings
 warnings.filterwarnings("ignore")
 
@@ -169,6 +169,32 @@ class FactorInvestingModel():
         self.coef_ = model.coef_
         self.intercept_ = model.intercept_
 
+        return model
+
+    def _runElasticNet(self):
+        if not hasattr(self, 'float_X') or not hasattr(self, 'float_y'):
+            self.buildFloatMatrice() # Bygger matriser om de inte redan finns
+
+        # Skapar np-array om obj ej är en array
+        X = np.asarray(self.float_X, dtype=float) 
+        y = np.asarray(self.float_y, dtype=float)
+
+        l1_ratios = np.linspace(0.01, 1, 10) # Skapar olika l1_ratio-värden
+        model_cv = ElasticNetCV(l1_ratio=l1_ratios, cv=5, max_iter=10000, random_state=42) # Testar l1_ratio-värdena med 5-fold cross-validation
+        model_cv.fit(X, y) # Loopar över alla l1_ratio-värden och väljer ut bästa l1_ratio
+        
+        best_alpha = model_cv.alpha_
+        best_l1_ratio = model_cv.l1_ratio_
+
+        model = ElasticNet(alpha=best_alpha, l1_ratio=best_l1_ratio, max_iter=10000, random_state=42) # Modellen tränas med det bästa alpha- och l1_ratio-värdet
+        model.fit(X, y)
+
+        self.model = model
+        self.best_alpha = best_alpha
+        self.best_l1_ratio = best_l1_ratio
+        self.coef_ = model.coef_
+        self.intercept_ = model.intercept_
+        
         return model
         
     def runTraning(self):

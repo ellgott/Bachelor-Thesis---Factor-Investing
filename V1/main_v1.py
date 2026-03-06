@@ -15,7 +15,7 @@ parametres = [
     Parameter.SICCD.value, 
     Parameter.VOLATILITET.value,
 ]
-reg = regressionType.Lasso
+reg = regressionType.ElasticNet
 
 time_span = ['2017-01-31', '2023-02-28'] # TODO lägg till så att "alla" datum funkar
 dt = 3 # Hur många månader fram ska modellen förutspå?
@@ -34,8 +34,6 @@ reg.run(Test)
 # 
 # r en prediktion för en specifik aktie och datum
 # -----------------------------------------------------------------------------------
-"""
-prediktion = Test.makePred(company="AAPL", date="2023-02-28")
-print(prediktion)"""
+
 pred = Test.makePred(company="FDX", date="2023-02-28")
 print(pred)

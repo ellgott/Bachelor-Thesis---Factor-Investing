@@ -4,6 +4,7 @@ class regressionType(Enum):
     Ridge = "ridge"
     OLS = "ols"
     Lasso = "lasso"
+    ElasticNet = "elasticnet"
 
     def run(self, model):
         if self == regressionType.Ridge:
@@ -12,6 +13,8 @@ class regressionType(Enum):
             return model._runOLS()
         elif self == regressionType.Lasso:
             return model._runLasso()
+        elif self == regressionType.ElasticNet:
+            return model._runElasticNet()
 
 class Parameter(Enum):
     EXCHCD = 'EXCHCD'
