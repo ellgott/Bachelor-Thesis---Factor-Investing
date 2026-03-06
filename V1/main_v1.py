@@ -17,7 +17,7 @@ parametres = [
 ]
 reg = regressionType.ElasticNet
 
-time_span = ['2017-01-31', '2023-02-28'] # TODO lägg till så att "alla" datum funkar
+time_span = ['2017-01', '2023-02'] # TODO lägg till så att "alla" datum funkar
 dt = 3 # Hur många månader fram ska modellen förutspå?
 
 # -----------------------------------------------------------------------------------
@@ -35,5 +35,5 @@ reg.run(Test)
 # r en prediktion för en specifik aktie och datum
 # -----------------------------------------------------------------------------------
 
-pred = Test.makePred(company="FDX", date="2023-02-28")
+pred = Test.makePred(company="FDX", date="2023-02")
 print(pred)

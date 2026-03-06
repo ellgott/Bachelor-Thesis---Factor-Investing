@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Tuple, Dict
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet
 import warnings
+
+from date_resolver import resolve_month_date
 warnings.filterwarnings("ignore")
 
 # To do:
@@ -35,8 +37,14 @@ class FactorInvestingModel():
     def chooseParametres(self, parameters, time_span, dt=3):
 
         self.parametres = parameters # Välj paramterar
-        self.time_span = time_span # Välj tidsfönster
+        #self.time_span = time_span # Välj tidsfönster
+        #self.dt = dt
         self.dt = dt
+
+        start_date = resolve_month_date(time_span[0], self.crisp_dic, prefer="most_common")
+        end_date = resolve_month_date(time_span[1], self.crisp_dic, prefer="most_common")
+
+        self.time_span = [start_date, end_date]
     
     def _convertToFloat(self,d):
         try:
@@ -67,6 +75,77 @@ class FactorInvestingModel():
     def _buildMatrice(self):
         """Bygger matriser med alla valda parametrar i det valda tidsspannet"""
 
+        columns = []
+        y = []
+        meta = [] # Metadata som sparas för varje rad i X och y, kan användas för att analysera resultaten senare
+
+        start_dt = pd.to_datetime(self.time_span[0])
+        end_dt = pd.to_datetime(self.time_span[1])
+
+        for key in self.crisp_dic.keys():
+            company = self.crisp_dic[key] # Hämtar bolagets data samt datum
+            dates = company['date']
+            parsed_dates = pd.to_datetime(dates) # Gör om datumen till pandas datetime-objekt för att kunna jämföra dem med start- och slutdatumet
+
+            # Bygger en lista med alla index i där datumet ligger inom det valda tidsspannet
+            valid_idx = [i for i, d in enumerate(parsed_dates) if start_dt <= d <= end_dt]
+
+            # Hoppar över bolag som inte har några giltiga datum i det valda tidsspannet
+            if len(valid_idx) == 0:
+                print(f'Company {key} lacks data in the chosen time span')
+                continue
+
+            for i in valid_idx:
+                j = i + self.dt
+
+                if j >= len(dates): # Dubbelkollar så att vi inte går utanför listan när vi kollar dt månader framåt
+                    continue
+
+                if pd.to_datetime(dates[j]) > end_dt: # Framtida datum måste ligga innanför valt intervall
+                    continue
+
+                prc_t = company['PRC'][i] # Hämtar priset vid tidpunkt t
+                prc_f = company['PRC'][j] # Hämtar priset vid framtidspunkt t+dt
+
+                if prc_t == 'NaN' or prc_f == 'NaN': # Om priser saknas hoppar vi över raden
+                    continue
+
+                add = False
+                column = []
+
+                for param in self.parametres:
+                    v = company[param][i] # Hämtar värdet av varje parameter för det specifika företaget och datumet
+                    if v == 'NaN':
+                        print(f'{key} has no {param} in {dates[i]}') 
+                        break
+                    column.append(v) # Om värdet finns läggs det till i raden
+
+                    if param == self.parametres[-1]:
+                        add = True
+
+                    if add:
+                        prc_t_f = float(prc_t)
+                        prc_f_f = float(prc_f)
+                        columns.append(column)
+                        y.append(prc_f_f / prc_t_f - 1.0) # Beräknar target-värde (avkastning) frpn t till t+dt procentuellt
+
+                        # Sparar metadata för varje rad i X och y, kan användas för att analysera resultaten senare
+                        meta.append({
+                            'company': key,
+                            'date_t': dates[i],
+                            'date_f': dates[j],
+                            "i": i,
+                            "j": j,
+                            'prc_t': prc_t_f,
+                            'prc_f': prc_f_f
+                        })
+            
+            self.X = np.asarray(columns, dtype=object)
+            self.y = np.asarray(y, dtype=float)
+            self.meta = meta
+        
+        
+        """
         # Bygger matris av mätpunkter och array av mätvärden
         columns = []
         y = []
@@ -111,6 +190,7 @@ class FactorInvestingModel():
         # self.y = np.array(y)
         self.X = np.asarray(columns, dtype=object) # TODO kolla vidare
         self.y = np.asarray(y, dtype=float)
+        """
 
     def _runRidge(self):
         if not hasattr(self, 'float_X') or not hasattr(self, 'float_y'):
@@ -221,11 +301,26 @@ class FactorInvestingModel():
         comp = self.crisp_dic[key]
         dates = comp['date']
 
-        if date not in dates:
-            raise ValueError(f"Date {date} not found for company {company}.")
+        try:
+            input_date = pd.to_datetime(date)
+        except Exception:
+            raise ValueError(f"Could not interpret date '{date}'.")
+        
+        input_year = input_date.year
+        input_month = input_date.month
+
+        matched_index = None
+        for idx, d in enumerate(dates):
+            d_parsed = pd.to_datetime(d)
+            if d_parsed.year == input_year and d_parsed.month == input_month:
+                matched_index = idx
+                break
+        
+        if matched_index is None:
+            raise ValueError(f"No data found for company {company} in month {input_month} of year {input_year}.")
         
         
-        i = dates.index(date)
+        i = matched_index
 
         row = []
         for param in self.parametres:
