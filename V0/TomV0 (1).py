@@ -5,7 +5,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from pathlib import Path
 from typing import Tuple, Dict
-
+import sys
+sys.stdout.reconfigure(encoding="utf-8")
 import warnings
 warnings.filterwarnings("ignore")
 
@@ -16,8 +17,8 @@ from sklearn.linear_model import RidgeCV, Ridge
 # ║  CONFIG – Ändra sökvägar här om filerna ligger någon annanstans          ║
 # ╚═══════════════════════════════════════════════════════════════════════════╝
 
-CRSP_PATH      = "random50sp500crsp-1.csv"
-COMPUSTAT_PATH = "random50sp500compustat-2.csv"
+CRSP_PATH      = "V0/random50sp500crsp-1.csv"
+COMPUSTAT_PATH = "V0/random50sp500compustat-2.csv"
 
 MIN_OOS_MONTHS = 24        # Minsta antal månader innan OOS börjar
 TOP_PCT        = 0.20      # Topp-20 % portfölj
