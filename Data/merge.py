@@ -1,9 +1,9 @@
 from pathlib import Path
 import json
 
-# Info till Vilgot+Elizabeth
+# Hämta data ur mappen Data/ och sätter home-directory till föregående mapp
 
-BASE_DIR = Path(__file__).resolve().parent.parent # Hämta data ur mappen Data/ och sätter home-directory till föregående mapp
+BASE_DIR = Path(__file__).resolve().parent.parent 
 json_crisp = BASE_DIR / "Data" / "CRSP_1.js"
 json_compustat = BASE_DIR / "Data" / "compustat.js"
 
@@ -70,6 +70,19 @@ print(combined_dictionary["60628"].keys())
 # Mätvärde oibdpq, datumet det är hämtat från
 print(f'Mätpunkt: {combined_dictionary["60628"]['oibdpq'][3]}')
 print(f'Datum för mätpunkt: {combined_dictionary["60628"]['date'][3]}')
+
+# Printa 3 företag som exempel
+for permno in list(combined_dictionary.keys())[:3]:
+    print(f"\nFöretag {permno}:")
+    data = combined_dictionary[permno]
+    for key, vals in data.items():
+        if isinstance(vals, list) and len(vals) > 5:
+            print(f"  {key}: {vals[:5]}...")  # Första 5 värden
+        else:
+            print(f"  {key}: {vals}")
+
+
+
 
             
                 
