@@ -21,7 +21,7 @@ class FactorInvestingModel():
     def __init__(self):
 
         BASE_DIR = Path(__file__).resolve().parent.parent # Hämta data ur mappen Data/ och sätter home-directory till föregående mapp
-        json_crisp = BASE_DIR / "Data" / "CRSP_1.js"
+        json_crisp = BASE_DIR / "Data" / "CRSP" /"CRSP_1.js"
         json_compustat = BASE_DIR / "Data" / "compustat.js"
 
         with open(json_crisp, "r", encoding="utf-8") as f:

@@ -1,8 +1,9 @@
 .DS_Store
-mlflow.db
 data_f82.js
 data_izq.js
 V1/Ella_test.py
 __pycache__/
 venv
 Data/crsp_2.csv
+MergedData/merged_dic_*
+MergedVariables/merged_dic_v*
