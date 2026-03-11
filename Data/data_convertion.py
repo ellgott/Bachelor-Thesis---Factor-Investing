@@ -32,13 +32,15 @@ file_path = 'crsp_2.csv'
 
 data = []
 
+num = 10
+
 with open(file_path, 'rb') as f:
     for i, line in enumerate(f):
-        if 0 < i < 24*10**5:
+        if 0 < i < 9*10**5:
             continue
         else:
             data.append(line.decode('utf-8').strip().split(','))
-            if i > 28*10**5:
+            if i > 10*10**5:
                 break
 
 idx = data[0].index('PERMNO')
@@ -62,7 +64,7 @@ data_dic = {
 
 #'RETX', 'DLPRC', 'PRC', 'NCUSIP', 'SHRCD', 'RET', 'ASK', 'date', 'COMNAM', 'CUSIP', 'ASKHI', 'PERMCO', 'BID', 'DLPDT', 'SPREAD', 'SICCD', 'VOL', 'CFACSHR', 'TICKER', 'EXCHCD', 'DLSTCD', 'DLAMT', 'DLRET', 'CFACPR', 'NAICS'])
 
-with open("CRSP_2_11.js", "w", encoding="utf-8") as f:
+with open(f"CRSP/CRSP_{num}.js", "w", encoding="utf-8") as f:
     json.dump(data_dic, f, ensure_ascii=False, indent=2)
 
 #Finns ett korresponderande datum till varje värde då alla listor har samma length inom samma key

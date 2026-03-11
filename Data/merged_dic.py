@@ -16,7 +16,7 @@ from dateutil.relativedelta import relativedelta
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-num = 11
+num = 3
 
 with open(BASE_DIR / "Data" / "CRSP" / f"CRSP_{num}.js", "r", encoding="utf-8") as f:
     crsp_dic = json.load(f)

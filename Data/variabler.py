@@ -205,6 +205,6 @@ with open(f"MergedVariables/merged_dic_v{num}.js", "w", encoding="utf-8") as f:
     json.dump(merged_dic, f, indent=2)
 
 #print(merged_dic["60628"].keys()) 
-print(len(merged_dic["60628"].keys()))
+#print(len(merged_dic["60628"].keys()))
 
 
