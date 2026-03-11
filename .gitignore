@@ -7,3 +7,5 @@ venv
 Data/crsp_2.csv
 MergedData/merged_dic_*
 MergedVariables/merged_dic_v*
+Data/__pycache__
+V1/__pycache

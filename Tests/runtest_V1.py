@@ -63,6 +63,8 @@ for comp in Model.companies:
 reg_errors = compute_regression_metrics(correct_return, predicted_return)
 
 
+
+
 test_results = {key: val for key, val in reg_errors.items()}
 
 test_results['Mean over/undershoot'] = np.sum([c-p for c,p in zip(correct_return,predicted_return)])/len(correct_price)
