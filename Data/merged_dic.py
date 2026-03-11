@@ -1,5 +1,5 @@
 """
-Enkel merge: CRSP + Compustat med laggning av Compustat-datum 3 månader framåt.
+Slå ihop CRSP + Compustat med laggning av Compustat-datum 3 månader framåt.
 
 Logik:
 ------
@@ -99,12 +99,10 @@ with open(output_path, "w", encoding="utf-8") as f:
     json.dump(merged_dic, f, indent=2, default=str)
 
 # Test 
-print(f"{len(merged_dic)} företag mergade")
 print(len(merged_dic["60628"].keys()))
 print(merged_dic["60628"].keys()) 
 
-
-    
+ 
 
 
 
