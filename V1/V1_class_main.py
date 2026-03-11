@@ -7,7 +7,7 @@ from typing import Tuple, Dict
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet
 import warnings
 
-from date_resolver import resolve_month_date
+from V1.date_resolver import resolve_month_date
 warnings.filterwarnings("ignore")
 
 # To do:
@@ -21,7 +21,7 @@ class FactorInvestingModel():
     def __init__(self):
 
         BASE_DIR = Path(__file__).resolve().parent.parent # Hämta data ur mappen Data/ och sätter home-directory till föregående mapp
-        json_crisp = BASE_DIR / "Data" / "CRSP_1.js"
+        json_crisp = BASE_DIR / "Data" / "CRSP" /"CRSP_1.js"
         json_compustat = BASE_DIR / "Data" / "compustat.js"
 
         with open(json_crisp, "r", encoding="utf-8") as f:
@@ -33,6 +33,8 @@ class FactorInvestingModel():
         self.parametres = ['EXCHCD','SICCD','NCUSIP','TICKER'] # Dessa sätts som standard om ingenting annat anges
         self.time_span = ['2017-01-31', '2023-02-28'] 
         self.dt = 3
+
+        self.companies = self.crisp_dic.keys()
 
     def chooseParametres(self, parameters, time_span, dt=3):
 
@@ -52,6 +54,7 @@ class FactorInvestingModel():
         except ValueError:
             result = 'NaN'
         return result
+    
         
     def buildFloatMatrice(self):
 
@@ -73,6 +76,7 @@ class FactorInvestingModel():
         
 
     def _buildMatrice(self):
+
         """Bygger matriser med alla valda parametrar i det valda tidsspannet"""
 
         columns = []
@@ -88,7 +92,7 @@ class FactorInvestingModel():
             parsed_dates = pd.to_datetime(dates) # Gör om datumen till pandas datetime-objekt för att kunna jämföra dem med start- och slutdatumet
 
             # Bygger en lista med alla index i där datumet ligger inom det valda tidsspannet
-            valid_idx = [i for i, d in enumerate(parsed_dates) if start_dt <= d <= end_dt]
+            valid_idx = [i for i, d in enumerate(parsed_dates) if start_dt <= d <= end_dt] 
 
             # Hoppar över bolag som inte har några giltiga datum i det valda tidsspannet
             if len(valid_idx) == 0:
@@ -315,12 +319,20 @@ class FactorInvestingModel():
             if d_parsed.year == input_year and d_parsed.month == input_month:
                 matched_index = idx
                 break
-        
+
         if matched_index is None:
             raise ValueError(f"No data found for company {company} in month {input_month} of year {input_year}.")
         
         
         i = matched_index
+
+        # Lägger till korrekta värden att jämföra med i tester
+        if i+self.dt >= len(comp['PRC']):
+            correct_return = None
+            correct_price = None
+        else:
+            correct_return = float(comp['PRC'][i+self.dt])/float(comp['PRC'][i])-1
+            correct_price = float(comp['PRC'][i+self.dt])
 
         row = []
         for param in self.parametres:
@@ -346,7 +358,7 @@ class FactorInvestingModel():
         except Exception:
             pred_price = None
 
-        return pred_return, pred_price
+        return pred_return, pred_price, correct_return, correct_price
     
     def model_validation(self):
         """

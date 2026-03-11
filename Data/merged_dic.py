@@ -1,8 +1,7 @@
 """
 Slå ihop CRSP + Compustat med laggning av Compustat-datum 3 månader framåt.
 
-Logik:
-------
+Logik:q
 1. Lagga Compustat-datum 3 månader framåt
 2. För varje CRSP-rad: hitta bästa Compustat-match (backward)
 3. Spara resultat
@@ -16,7 +15,7 @@ from dateutil.relativedelta import relativedelta
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-with open(BASE_DIR / "Data" / "CRSP_1.js", "r", encoding="utf-8") as f:
+with open(BASE_DIR / "Data" / "CRSP"/"CRSP_1.js", "r", encoding="utf-8") as f:
     crsp_dic = json.load(f)
 
 with open(BASE_DIR / "Data" / "COMPUSTAT.js", "r", encoding="utf-8") as f:
