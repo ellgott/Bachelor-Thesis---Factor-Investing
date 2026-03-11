@@ -16,7 +16,9 @@ from dateutil.relativedelta import relativedelta
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-with open(BASE_DIR / "Data" / "CRSP_1.js", "r", encoding="utf-8") as f:
+num = 11
+
+with open(BASE_DIR / "Data" / "CRSP" / f"CRSP_{num}.js", "r", encoding="utf-8") as f:
     crsp_dic = json.load(f)
 
 with open(BASE_DIR / "Data" / "COMPUSTAT.js", "r", encoding="utf-8") as f:
@@ -94,14 +96,15 @@ for permno, crsp_data in crsp_dic.items():
                     merged_row[key].append(None)
     merged_dic[permno] = merged_row
 
-output_path = BASE_DIR / "Data" / "merged_dic.js"
+output_path = BASE_DIR / "Data" / "MergedData" / f"merged_dic_{num}.js"
+
 with open(output_path, "w", encoding="utf-8") as f:
     json.dump(merged_dic, f, indent=2, default=str)
 
 # Test 
 print(f"{len(merged_dic)} företag mergade")
-print(len(merged_dic["60628"].keys()))
-print(merged_dic["60628"].keys()) 
+#print(len(merged_dic["60628"].keys()))
+#print(merged_dic["60628"].keys()) 
 
 
     

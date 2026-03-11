@@ -6,10 +6,11 @@ import json
 # macro_features.csv innehåller: observation_date,inflation_yoy,rate_change,term_spread,credit_spread,ip_growth_yoy,unemployment_change
 
 # hämta makrodata
-macro = pd.read_csv("Data/macro_features.csv", parse_dates=["observation_date"])
+macro = pd.read_csv("macro_features.csv", parse_dates=["observation_date"])
 
 # Ladda merge_dic
-with open("Data/merged_dic.js", "r", encoding="utf-8") as f:
+num = 2
+with open(f"MergedData/merged_dic_{num}.js", "r", encoding="utf-8") as f:
     merged_dic = json.load(f)
 
 new_features = {}
@@ -200,10 +201,10 @@ for permno, data in merged_dic.items():
     }
 
 
-with open("Data/merged_dic_v1.js", "w", encoding="utf-8") as f:
+with open(f"MergedVariables/merged_dic_v{num}.js", "w", encoding="utf-8") as f:
     json.dump(merged_dic, f, indent=2)
 
-print(merged_dic["60628"].keys()) 
+#print(merged_dic["60628"].keys()) 
 print(len(merged_dic["60628"].keys()))
 
 
