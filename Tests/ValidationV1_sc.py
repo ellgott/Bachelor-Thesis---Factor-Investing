@@ -394,7 +394,47 @@ def validate_model(model, X_val, y_val_price, meta_val, model_name="Model", k=No
     return eval_df, portfolio_df, results_row
 
 
+def run_all_validation(y_true_price, y_pred_price, meta_val, k=None, top_n=10, bottom_n=10):
 
+    if len(y_true_price) != len(y_pred_price) or len(y_true_price) != len(meta_val):
+        raise ValueError("Input lengths must match.")
+
+    eval_df = build_eval_df(y_true_price, y_pred_price, meta_val)
+
+    reg_metrics = compute_regression_metrics(
+        y_true=eval_df["y_true_price"],
+        y_pred=eval_df["y_pred_price"],
+        k=k
+    )
+
+    ic_metrics = compute_ic_metrics(eval_df)
+
+    portfolio_df = build_portfolio_returns(
+        eval_df,
+        top_n=top_n,
+        bottom_n=bottom_n
+    )
+
+    turnover_val = compute_turnover(
+        eval_df,
+        top_n=top_n,
+        bottom_n=bottom_n
+    )
+
+    portfolio_metrics = compute_portfolio_metrics(
+        portfolio_df,
+        return_col="long_short_ret",
+        periods_per_year=12,
+        turnover=turnover_val
+    )
+
+    return {
+        "eval_df": eval_df,
+        "portfolio_df": portfolio_df,
+        "regression_metrics": reg_metrics,
+        "ic_metrics": ic_metrics,
+        "portfolio_metrics": portfolio_metrics
+    }
 
 def extract_regression_table(results_df):
     cols = ["Model", "MSE", "RMSE", "MAE", "R2", "Adj_R2"]
