@@ -17,7 +17,7 @@ parametres = [
 ]
 reg = regressionType.ElasticNet
 
-time_span = ['2017-01', '2023-02'] # TODO lägg till så att "alla" datum funkar
+time_span = ['2017-01', '2023-02'] 
 dt = 3 # Hur många månader fram ska modellen förutspå?
 
 # -----------------------------------------------------------------------------------
