@@ -93,7 +93,7 @@ for permno, crsp_data in crsp_dic.items():
                     merged_row[key].append(None)
     merged_dic[permno] = merged_row
 
-output_path = BASE_DIR / "Data" / "merged_dic.js"
+output_path = BASE_DIR / "Data" / "merged_dic_v0.js"
 with open(output_path, "w", encoding="utf-8") as f:
     json.dump(merged_dic, f, indent=2, default=str)
 
