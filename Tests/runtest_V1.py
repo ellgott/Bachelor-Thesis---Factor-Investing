@@ -15,8 +15,9 @@ parametres = [ # Välj paramterar
     Parameter.VOLATILITET.value
 ]
 
-reg_name = 'OLS' # Ändra denna inför varje körning
+reg_name = 'OLS' 
 reg = regressionType.OLS # Välj regressionsmetod
+reg_name = reg.value
 
 train_span = ['2008-01', '2020-02']
 dt = 12

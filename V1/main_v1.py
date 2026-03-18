@@ -15,8 +15,8 @@ parametres = [
     Parameter.SICCD.value, 
     Parameter.VOLATILITET.value,
 ]
-reg = regressionType.ElasticNet
-
+reg = regressionType.OLS
+name = reg.value
 time_span = ['2017-01', '2023-02'] 
 dt = 3 # Hur många månader fram ska modellen förutspå?
 
@@ -37,3 +37,6 @@ reg.run(Test)
 
 pred = Test.makePred(company="FDX", date="2023-02")
 print(pred)
+
+
+# TODO Pairplot
