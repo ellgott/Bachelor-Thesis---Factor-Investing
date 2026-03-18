@@ -1,4 +1,4 @@
-from V1_class_main import FactorInvestingModel
+from test_v1_class import FactorInvestingModel
 from Parametrar_enum import Parameter, regressionType
 
 # -----------------------------------------------------------------------------------
