@@ -35,7 +35,7 @@ reg.run(Test)
 # r en prediktion för en specifik aktie och datum
 # -----------------------------------------------------------------------------------
 
-pred = Test.makePred(company="FDX", date="2023-02")
+pred = Test.makePred(company="FDX", date="2023-03")
 print(pred)
 
 

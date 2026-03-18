@@ -7,7 +7,7 @@ from typing import Tuple, Dict
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet
 import warnings
 
-from date_resolver import resolve_month_date
+from V1.date_resolver import resolve_month_date
 warnings.filterwarnings("ignore")
 
 # To do:
@@ -328,8 +328,15 @@ class FactorInvestingModel():
             correct_return = None
             correct_price = None
         else:
-            correct_return = float(comp['PRC'][i+self.dt])/float(comp['PRC'][i])-1
-            correct_price = float(comp['PRC'][i+self.dt])
+            prc_now = comp['PRC'][i]
+            prc_future = comp['PRC'][i + self.dt]
+
+            if prc_now is None or prc_future is None:
+                correct_return = None
+                correct_price = None
+            else:
+                correct_return = float(comp['PRC'][i+self.dt])/float(comp['PRC'][i])-1
+                correct_price = float(comp['PRC'][i+self.dt])
 
         row = []
         for param in self.parametres:

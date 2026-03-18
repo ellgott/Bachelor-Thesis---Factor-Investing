@@ -4,9 +4,11 @@ import pandas as pd
 import import_ipynb
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from V1.V1_class_main import FactorInvestingModel
+#from V1.V1_class_main import FactorInvestingModel
 from V1.Parametrar_enum import Parameter, regressionType
 from Tests.ValidationV1_sc import *
+
+from V1.test_v1_class import FactorInvestingModel
 
 
 parametres = [ # Välj paramterar
@@ -98,7 +100,7 @@ with mlflow.start_run(run_name=f'{reg_name} Evaluation'): # Starta logging
     for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
         mlflow.log_metric(test, result)
 
-
+print("Hej")
 
 
 
