@@ -14,8 +14,7 @@ parametres = [ # Välj paramterar
     Parameter.SICCD.value, 
     Parameter.VOLATILITET.value
 ]
-
-reg_name = 'OLS' 
+ 
 reg = regressionType.OLS # Välj regressionsmetod
 reg_name = reg.value
 
