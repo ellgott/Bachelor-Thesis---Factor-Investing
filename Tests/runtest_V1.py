@@ -5,7 +5,7 @@ import import_ipynb
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 #from V1.V1_class_main import FactorInvestingModel
-from V1.Parametrar_enum import Parameter, regressionType
+from V1.Parametrar_enum import Parameter, regressionType, Alla_parametrar
 from Tests.ValidationV1_sc import *
 
 from V1.test_v1_class import FactorInvestingModel
