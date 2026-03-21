@@ -4,22 +4,27 @@ import pandas as pd
 import import_ipynb
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from V1.V1_class_main import FactorInvestingModel
-from V1.Parametrar_enum import Parameter, regressionType
+#from V1.V1_class_main import FactorInvestingModel
+from V1.Parametrar_enum import Parameter, regressionType, Alla_parametrar
 from Tests.ValidationV1_sc import *
 
+from V1.test_v1_class import FactorInvestingModel
+
+#mlflow.set_tracking_uri("http://127.0.0.1:5000") # NYTT
+#mlflow.set_experiment("V1 Evaluation") # NYTT
 
 parametres = [ # Välj paramterar
-    Parameter.EXCHCD.value,
-    Parameter.SICCD.value, 
-    Parameter.VOLATILITET.value
+    Alla_parametrar.VOLATILITET.value,
+    Alla_parametrar.LOG_MCAP.value,
+    Alla_parametrar.MOM12_1.value,
+    Alla_parametrar.PRC.value,
 ]
-
-reg_name = 'OLS' # Ändra denna inför varje körning
-reg = regressionType.OLS # Välj regressionsmetod
+                  
+reg = regressionType.Ridge # Välj regressionsmetod
+reg_name = reg.value
 
 train_span = ['2008-01', '2020-02']
-dt = 12
+dt = 3
 
 test_span = ['2021-01', '2024-01']
 
@@ -29,8 +34,6 @@ Model = FactorInvestingModel()
 Model.chooseParametres(parametres, train_span, dt)
 Model.buildFloatMatrice() 
 reg.run(Model)
-
-
 
 # Vill plocka ut företag vi har data på, och iterera över vårt testspann
 
@@ -50,7 +53,8 @@ for comp in Model.companies:
     
         p_return, p_price, corr_return, corr_price = Model.makePred(comp, date)
 
-        if all([p_return, p_price, corr_return, corr_price]):
+        print(p_return, p_price, corr_return, corr_price)
+        if all(x is not None for x in [p_return, p_price, corr_return, corr_price]):
 
             predicted_return.append(p_return)
             predicted_price.append(p_price)
@@ -78,7 +82,7 @@ test_results['Mean over/undershoot'] = np.sum([c-p for c,p in zip(correct_return
 
 training_specifications = {'Training dates': train_span, 
               'Months predicted ahead': dt,
-              'Regression type': 'Ridge',
+              'Regression type': reg_name,
               'Test dates': test_span,
               'Training parametres': parametres
 }
@@ -98,7 +102,7 @@ with mlflow.start_run(run_name=f'{reg_name} Evaluation'): # Starta logging
     for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
         mlflow.log_metric(test, result)
 
-
+print("Hej")
 
 
 

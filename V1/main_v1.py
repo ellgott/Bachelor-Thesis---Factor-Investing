@@ -1,4 +1,4 @@
-from V1_class_main import FactorInvestingModel
+from test_v1_class import FactorInvestingModel
 from Parametrar_enum import Parameter, regressionType
 
 # -----------------------------------------------------------------------------------
@@ -15,8 +15,9 @@ parametres = [
     Parameter.SICCD.value, 
     Parameter.VOLATILITET.value,
 ]
-reg = regressionType.ElasticNet
 
+reg = regressionType.OLS
+name = reg.value
 time_span = ['2017-01', '2023-02'] 
 dt = 3 # Hur många månader fram ska modellen förutspå?
 
@@ -35,5 +36,8 @@ reg.run(Test)
 # r en prediktion för en specifik aktie och datum
 # -----------------------------------------------------------------------------------
 
-pred = Test.makePred(company="FDX", date="2023-02")
+pred = Test.makePred(company="FDX", date="2023-03")
 print(pred)
+
+
+# TODO Pairplot
