@@ -106,14 +106,3 @@ def mergeDatasets(CRSP_file):
     #print(f"{len(merged_dic)} företag mergade")
 
     return merged_dic
-
-
-
-    
-
-
-
-
-
-
-
