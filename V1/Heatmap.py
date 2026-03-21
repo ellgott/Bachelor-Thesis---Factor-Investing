@@ -9,17 +9,9 @@ import matplotlib.pyplot as plt
 # ------------------------------------------------------------
 features = [
     Alla_parametrar.VOLATILITET.value,
-    Alla_parametrar.RET.value,
-    Alla_parametrar.BID.value,
-    Alla_parametrar.ASK.value,
-    Alla_parametrar.BM.value,
     Alla_parametrar.LOG_MCAP.value,
     Alla_parametrar.MOM12_1.value,
-    Alla_parametrar.ROA.value,
-    Alla_parametrar.inflation_yoy.value,
-    Alla_parametrar.unemployment_change.value,
-    Alla_parametrar.LEVERAGE.value,
-    Alla_parametrar.EP.value
+    Alla_parametrar.PRC.value,
 ]
 
 # ------------------------------------------------------------

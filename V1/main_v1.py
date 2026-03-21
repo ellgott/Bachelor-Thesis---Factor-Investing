@@ -15,6 +15,7 @@ parametres = [
     Parameter.SICCD.value, 
     Parameter.VOLATILITET.value,
 ]
+
 reg = regressionType.OLS
 name = reg.value
 time_span = ['2017-01', '2023-02'] 

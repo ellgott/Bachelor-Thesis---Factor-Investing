@@ -14,12 +14,13 @@ from V1.test_v1_class import FactorInvestingModel
 #mlflow.set_experiment("V1 Evaluation") # NYTT
 
 parametres = [ # Välj paramterar
-    Parameter.EXCHCD.value,
-    Parameter.SICCD.value, 
-    Parameter.VOLATILITET.value
+    Alla_parametrar.VOLATILITET.value,
+    Alla_parametrar.LOG_MCAP.value,
+    Alla_parametrar.MOM12_1.value,
+    Alla_parametrar.PRC.value,
 ]
                   
-reg = regressionType.OLS # Välj regressionsmetod
+reg = regressionType.Ridge # Välj regressionsmetod
 reg_name = reg.value
 
 train_span = ['2008-01', '2020-02']
