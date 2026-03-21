@@ -9,3 +9,5 @@ MergedData/merged_dic_*
 MergedVariables/merged_dic_v*
 Data/__pycache__
 V1/__pycache
+Data/variabler_backup.py
+Data/merged_dic_backup.py
