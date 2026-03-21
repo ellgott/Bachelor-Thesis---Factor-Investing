@@ -13,15 +13,14 @@ from V1.test_v1_class import FactorInvestingModel
 
 parametres = [ # Välj paramterar
     Parameter.EXCHCD.value,
-    Parameter.SICCD.value, 
-    Parameter.VOLATILITET.value
+    Parameter.SICCD.value
 ]
  
 reg = regressionType.OLS # Välj regressionsmetod
 reg_name = reg.value
 
 train_span = ['2008-01', '2020-02']
-dt = 12
+dt = 3
 
 test_span = ['2021-01', '2024-01']
 

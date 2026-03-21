@@ -148,53 +148,6 @@ class FactorInvestingModel():
             self.y = np.asarray(y, dtype=float)
             self.meta = meta
         
-        
-        """
-        # Bygger matris av mätpunkter och array av mätvärden
-        columns = []
-        y = []
-
-        for key in self.crisp_dic.keys():
-
-            company = self.crisp_dic[key]
-            dates = company['date']
-            #company.keys() #TODO
-
-            if self.time_span[0] in dates and self.time_span[1] in dates: # Har företaget mätdata i dessa punkter
-                idx_start = dates.index(self.time_span[0])
-                idx_end = dates.index(self.time_span[1])
-
-            else: # Bugg: Kan ha mätdata i dessa punkter men inte start- och änd-punkterna. Morgondagens problem
-                print(f'Company {key} lacks data in the chosen time span')
-                continue
-            
-            for i in range(idx_start, idx_end):
-
-                add = False # Om en hel array av paramterar kan läggas till så blir denna True
-
-                column = []
-
-                for param in self.parametres:
-
-                    if company[param][i] == 'NaN':
-                        print(f'{key} has no {param} in {dates[i]}') 
-                        break # Om ett av företagen saknar fullständiga värden i en mätpunkt, hoppar vi över det.
-                                # Bugg: Kan rensa bort giltiga värden här som ändå hade kunnat användas senare i float-matris
-                    else:
-                        column.append(company[param][i])
-                    
-                    if param == self.parametres[-1]:
-                        add = True
-
-                if add == True:
-                    columns.append(column)
-                    y.append(float(company['PRC'][i+self.dt])/float(company['PRC'][i]) - 1.0) # Procentuell förändring om dt månader
-        
-        # self.X = np.column_stack(columns)
-        # self.y = np.array(y)
-        self.X = np.asarray(columns, dtype=object) # TODO kolla vidare
-        self.y = np.asarray(y, dtype=float)
-        """
 
     def _runRidge(self):
         if not hasattr(self, 'float_X') or not hasattr(self, 'float_y'):
