@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import json
 
+
 # combined_dictionary kommer från merged_dic.py
 # macro_features.csv innehåller: observation_date,inflation_yoy,rate_change,term_spread,credit_spread,ip_growth_yoy,unemployment_change
 
@@ -214,10 +215,12 @@ def mergeWithVariables(merged_dic):
     return merged_dic
 
 
-#with open(f"MergedVariables/merged_dic_v{num}.js", "w", encoding="utf-8") as f:
-#    json.dump(merged_dic, f, indent=2)
+with open("Data/MergedData/merged_dic_1.js", "r", encoding="utf-8") as f:
+    merged_dic = json.load(f)
+ 
+print(len(merged_dic["60628"].keys()))
+print(list(merged_dic["60628"].keys()))
 
-#print(merged_dic["60628"].keys()) 
-#print(len(merged_dic["60628"].keys()))
+
 
 

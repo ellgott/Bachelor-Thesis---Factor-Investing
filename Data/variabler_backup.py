@@ -203,6 +203,6 @@ for permno, data in merged_dic.items():
 with open("Data/merged_dic_v1.js", "w", encoding="utf-8") as f:
     json.dump(merged_dic, f, indent=2)
 
-print("Sparar till:", "Data/merged_dic_v1.js")
+print("Sparar till:", "Data/MergedVariables/merged_dic_v1.js")
 print(merged_dic["60628"].keys()) 
 print(len(merged_dic["60628"].keys()))
