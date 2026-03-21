@@ -10,6 +10,8 @@ from Tests.ValidationV1_sc import *
 
 from V1.test_v1_class import FactorInvestingModel
 
+#mlflow.set_tracking_uri("http://127.0.0.1:5000") # NYTT
+#mlflow.set_experiment("V1 Evaluation") # NYTT
 
 parametres = [ # Välj paramterar
     Parameter.EXCHCD.value,
@@ -51,7 +53,7 @@ for comp in Model.companies:
         p_return, p_price, corr_return, corr_price = Model.makePred(comp, date)
 
         print(p_return, p_price, corr_return, corr_price)
-        if all([p_return, p_price, corr_return, corr_price]):
+        if all(x is not None for x in [p_return, p_price, corr_return, corr_price]):
 
             predicted_return.append(p_return)
             predicted_price.append(p_price)
