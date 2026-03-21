@@ -11,15 +11,14 @@ from Tests.ValidationV1_sc import *
 
 parametres = [ # Välj paramterar
     Parameter.EXCHCD.value,
-    Parameter.SICCD.value, 
-    Parameter.VOLATILITET.value
+    Parameter.SICCD.value
 ]
 
-reg_name = 'OLS' # Ändra denna inför varje körning
-reg = regressionType.OLS # Välj regressionsmetod
+reg_name = 'Elastic Net' # Ändra denna inför varje körning
+reg = regressionType.ElasticNet # Välj regressionsmetod
 
 train_span = ['2008-01', '2020-02']
-dt = 12
+dt = 3
 
 test_span = ['2021-01', '2024-01']
 
