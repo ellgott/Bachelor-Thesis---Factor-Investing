@@ -48,9 +48,23 @@ class FactorInvestingModel():
     def _convertToFloat(self,d):
         try:
             result = float(d)
-        except ValueError:
-            result = 'NaN'
+        except (ValueError, TypeError):
+            result = np.nan
+        if np.isnan(result):
+            return np.nan
         return result
+    
+
+    def _safe_float(self, x):
+        try:
+            x = float(x)
+        except (ValueError, TypeError):
+            return None
+        
+        if not np.isfinite(x):
+            return None
+        
+        return x
     
         
     def buildFloatMatrice(self):
@@ -58,17 +72,20 @@ class FactorInvestingModel():
         self._buildMatrice() # Börjar med att bygga matris för alla valda paramterar
 
         float_rows = []
-        float_y = [] # TODO
+        float_y = [] 
+        float_meta = []
 
-        for row, y_val in zip(self.X, self.y): # zip gör att man behandlar varje rad i X och motsvarande y-värde samtidigt
+        for row, y_val, meta_val in zip(self.X, self.y, self.meta): # zip gör att man behandlar varje rad i X och motsvarande y-värde samtidigt
             float_row = [self._convertToFloat(d) for d in row]
             
-            if 'NaN' not in float_row:
+            if np.all(np.isfinite(float_row)):
                 float_rows.append(float_row)
                 float_y.append(y_val)
+                float_meta.append(meta_val)
         
-        self.float_X = np.row_stack(float_rows) if float_rows else np.empty((0, len(self.parametres)))
+        self.float_X = np.asarray(float_rows) if float_rows else np.empty((0, len(self.parametres)))
         self.float_y = np.asarray(float_y, dtype=float)
+        self.float_meta = float_meta
 
         
 
@@ -105,93 +122,42 @@ class FactorInvestingModel():
                 if pd.to_datetime(dates[j]) > end_dt: # Framtida datum måste ligga innanför valt intervall
                     continue
 
-                prc_t = company['PRC'][i] # Hämtar priset vid tidpunkt t
-                prc_f = company['PRC'][j] # Hämtar priset vid framtidspunkt t+dt
+                prc_t_f = self._safe_float(company['PRC'][i])
+                prc_f_f = self._safe_float(company['PRC'][j])
 
-                if prc_t == 'NaN' or prc_f == 'NaN': # Om priser saknas hoppar vi över raden
+                if prc_t_f is None or prc_f_f is None:
                     continue
 
-                add = False
-                column = []
+                row = []
+                add = True
 
                 for param in self.parametres:
-                    v = company[param][i] # Hämtar värdet av varje parameter för det specifika företaget och datumet
-                    if v == 'NaN':
+                    v = self._safe_float(company[param][i]) # Hämtar värdet av varje parameter för det specifika företaget och datumet
+                    if v is None:
                         print(f'{key} has no {param} in {dates[i]}') 
+                        add = False
                         break
-                    column.append(v) # Om värdet finns läggs det till i raden
+                    row.append(v) # Om värdet finns läggs det till i raden
 
-                    if param == self.parametres[-1]:
-                        add = True
+                if add:
+                    columns.append(row)
+                    y.append(prc_f_f / prc_t_f - 1.0)
 
-                    if add:
-                        prc_t_f = float(prc_t)
-                        prc_f_f = float(prc_f)
-                        columns.append(column)
-                        y.append(prc_f_f / prc_t_f - 1.0) # Beräknar target-värde (avkastning) frpn t till t+dt procentuellt
-
-                        # Sparar metadata för varje rad i X och y, kan användas för att analysera resultaten senare
-                        meta.append({
-                            'company': key,
-                            'date_t': dates[i],
-                            'date_f': dates[j],
-                            "i": i,
-                            "j": j,
-                            'prc_t': prc_t_f,
-                            'prc_f': prc_f_f
-                        })
+                    # Sparar metadata för varje rad i X och y, kan användas för att analysera resultaten senare
+                    meta.append({
+                        'company': key,
+                        'date_t': dates[i],
+                        'date_f': dates[j],
+                        "i": i,
+                        "j": j,
+                        'prc_t': prc_t_f,
+                        'prc_f': prc_f_f
+                    })
             
-            self.X = np.asarray(columns, dtype=object)
-            self.y = np.asarray(y, dtype=float)
-            self.meta = meta
-        
-        
-        """
-        # Bygger matris av mätpunkter och array av mätvärden
-        columns = []
-        y = []
-
-        for key in self.crisp_dic.keys():
-
-            company = self.crisp_dic[key]
-            dates = company['date']
-            #company.keys() #TODO
-
-            if self.time_span[0] in dates and self.time_span[1] in dates: # Har företaget mätdata i dessa punkter
-                idx_start = dates.index(self.time_span[0])
-                idx_end = dates.index(self.time_span[1])
-
-            else: # Bugg: Kan ha mätdata i dessa punkter men inte start- och änd-punkterna. Morgondagens problem
-                print(f'Company {key} lacks data in the chosen time span')
-                continue
-            
-            for i in range(idx_start, idx_end):
-
-                add = False # Om en hel array av paramterar kan läggas till så blir denna True
-
-                column = []
-
-                for param in self.parametres:
-
-                    if company[param][i] == 'NaN':
-                        print(f'{key} has no {param} in {dates[i]}') 
-                        break # Om ett av företagen saknar fullständiga värden i en mätpunkt, hoppar vi över det.
-                                # Bugg: Kan rensa bort giltiga värden här som ändå hade kunnat användas senare i float-matris
-                    else:
-                        column.append(company[param][i])
-                    
-                    if param == self.parametres[-1]:
-                        add = True
-
-                if add == True:
-                    columns.append(column)
-                    y.append(float(company['PRC'][i+self.dt])/float(company['PRC'][i]) - 1.0) # Procentuell förändring om dt månader
-        
-        # self.X = np.column_stack(columns)
-        # self.y = np.array(y)
-        self.X = np.asarray(columns, dtype=object) # TODO kolla vidare
+        self.X = np.asarray(columns, dtype=float)
         self.y = np.asarray(y, dtype=float)
-        """
+        self.meta = meta
+    
 
     def _runRidge(self):
         if not hasattr(self, 'float_X') or not hasattr(self, 'float_y'):
@@ -328,8 +294,8 @@ class FactorInvestingModel():
             correct_return = None
             correct_price = None
         else:
-            prc_now = comp['PRC'][i]
-            prc_future = comp['PRC'][i + self.dt]
+            prc_now = self._safe_float(comp['PRC'][i])
+            prc_future = self._safe_float(comp['PRC'][i + self.dt])
 
             if prc_now is None or prc_future is None:
                 correct_return = None
@@ -340,27 +306,19 @@ class FactorInvestingModel():
 
         row = []
         for param in self.parametres:
-            v = comp[param][i] # Hämtar värdet av varje parameter för det specifika företaget och datumet
-            if v == 'NaN':
-                raise ValueError(f"Parameter {param} is NaN for company {key} on date {date}.")
+            v = self._safe_float(comp[param][i])
 
-            try: 
-                row.append(float(v))
-            except ValueError:
-                raise ValueError(f"Parameter {param} value '{v}' cannot be converted to float for company {key} on date {date}.")
-            
+            if v is None:
+                raise ValueError(f"Parameter {param} is invalid for company {key} on date {date}")
+
+            row.append(v)
+        
         X_new = np.asarray([row], dtype=float)
 
         pred_return = float(self.model.predict(X_new)[0])
 
-        pred_price = None
-        try:
-            prc_t = comp['PRC'][i]
-            if prc_t != 'NaN':
-                prc_t = float(prc_t)
-                pred_price = prc_t * (1 + pred_return)
-        except Exception:
-            pred_price = None
+        prc_t = self._safe_float(comp['PRC'][i])
+        pred_price = None if prc_t is None else prc_t * (1 + pred_return)
 
         return pred_return, pred_price, correct_return, correct_price
     

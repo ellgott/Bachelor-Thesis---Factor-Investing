@@ -14,9 +14,10 @@ from V1.test_v1_class import FactorInvestingModel
 parametres = [ # Välj paramterar
     Parameter.EXCHCD.value,
     Parameter.SICCD.value, 
-    Parameter.VOLATILITET.value
+    Parameter.VOLATILITET.value,
+    #Alla_parametrar.ROA.value
 ]
- 
+                  
 reg = regressionType.OLS # Välj regressionsmetod
 reg_name = reg.value
 
@@ -31,8 +32,6 @@ Model = FactorInvestingModel()
 Model.chooseParametres(parametres, train_span, dt)
 Model.buildFloatMatrice() 
 reg.run(Model)
-
-
 
 # Vill plocka ut företag vi har data på, och iterera över vårt testspann
 
@@ -52,6 +51,7 @@ for comp in Model.companies:
     
         p_return, p_price, corr_return, corr_price = Model.makePred(comp, date)
 
+        print(p_return, p_price, corr_return, corr_price)
         if all([p_return, p_price, corr_return, corr_price]):
 
             predicted_return.append(p_return)
@@ -80,7 +80,7 @@ test_results['Mean over/undershoot'] = np.sum([c-p for c,p in zip(correct_return
 
 training_specifications = {'Training dates': train_span, 
               'Months predicted ahead': dt,
-              'Regression type': 'Ridge',
+              'Regression type': reg_name,
               'Test dates': test_span,
               'Training parametres': parametres
 }
