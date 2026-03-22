@@ -8,10 +8,12 @@ import matplotlib.pyplot as plt
 # Parametrar - byt till de ni vill ha
 # ------------------------------------------------------------
 features = [
-    Alla_parametrar.VOLATILITET.value,
     Alla_parametrar.LOG_MCAP.value,
     Alla_parametrar.MOM12_1.value,
-    Alla_parametrar.PRC.value,
+    Alla_parametrar.MOM6_1.value,
+    Alla_parametrar.REV1.value,
+    Alla_parametrar.VOL12.value,
+    Alla_parametrar.TURNOVER.value,
 ]
 
 # ------------------------------------------------------------
