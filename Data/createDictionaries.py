@@ -6,12 +6,17 @@ from pathlib import Path
 # Vet inte riktigt än om den ska skicka ut en åt gången eller flera - återstår att se
 # På formatet i MergedVariables/merged_dic_v1.js
 
+def createDictionaries():
+    dics = []
+    for num in range(1,12):
 
-for num in range(1,12):
+        crsp_file = f'CRSP_{num}.js'
 
-    crsp_file = f'CRSP_{num}.js'
+        dic = mergeDatasets(crsp_file)
 
-    merged_dic = mergeDatasets(crsp_file)
-    final_dic = mergeWithVariables(merged_dic)
-    print(f'Data på {len(set(final_dic.keys()))} företag skapade')
+        final_dic = mergeWithVariables(dic)
+        dic.append(final_dic)
+    
+    return dics
+
 
