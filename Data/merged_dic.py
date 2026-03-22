@@ -23,7 +23,7 @@ def mergeDatasets(CRSP_file):
     with open(BASE_DIR / "Data" / "CRSP" / CRSP_file, "r", encoding="utf-8") as f:
         crsp_dic = json.load(f)
 
-    with open(BASE_DIR / "Data" / "COMPUSTAT.js", "r", encoding="utf-8") as f:
+    with open(BASE_DIR / "Data" / "compustat.js", "r", encoding="utf-8") as f:
         comp_dic = json.load(f)
 
     # Lagga Compustat-datum 3 månader framåt
@@ -33,7 +33,7 @@ def mergeDatasets(CRSP_file):
             dt = datetime.fromisoformat(orig_date_str)
             lagged_dt = dt + relativedelta(months=3)
             lagged_dt = lagged_dt.replace(day=1) + relativedelta(months=1) - timedelta(days=1)
-            lagged_dates.append(lagged_dt.strftime("%Y-%m-%d"))
+            lagged_dates.append(lagged_dt.strftime("%Y-%m"))
         comp_data["datadate"] = lagged_dates
 
     # Mergear CRSP med Compustat
@@ -60,6 +60,7 @@ def mergeDatasets(CRSP_file):
 
 
         for crsp_idx, crsp_date in enumerate(crsp_data["date"]):
+            crsp_date = crsp_date[:7]
             best_match = None
             best_date = None
             for gvkey, comp_data in comp_dic.items():
@@ -106,3 +107,4 @@ def mergeDatasets(CRSP_file):
     #print(f"{len(merged_dic)} företag mergade")
 
     return merged_dic
+

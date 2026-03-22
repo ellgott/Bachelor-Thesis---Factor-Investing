@@ -2,16 +2,18 @@ import numpy as np
 import pandas as pd
 import json
 
-
 # combined_dictionary kommer från merged_dic.py
 # macro_features.csv innehåller: observation_date,inflation_yoy,rate_change,term_spread,credit_spread,ip_growth_yoy,unemployment_change
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 def mergeWithVariables(merged_dic):
 
     '''Skapar nya variabler med hjälp av mergeade dictionaries och makrodata'''
 
     # hämta makrodata
-    macro = pd.read_csv("macro_features.csv", parse_dates=["observation_date"])
+    macro = pd.read_csv(BASE_DIR / "Data" / "macro_features.csv", parse_dates=["observation_date"])
+    macro['year_month'] = macro['observation_date'].dt.to_period('M')
     
     new_features = {}
     
@@ -171,10 +173,12 @@ def mergeWithVariables(merged_dic):
         data['CFP'] = CFP.tolist()
     
     
-        #Makrovariabler
+        # Makrovariabler
         dates = pd.to_datetime(data['date'])
-        for i, d in enumerate(dates):
-            row = macro[macro['observation_date']==d]
+        dates_ym = dates.to_period('M')
+
+        for i, d in enumerate(dates_ym):
+            row = macro[macro['year_month'] == d]
             if not row.empty:
                 inflation_yoy[i] = row['inflation_yoy'].values[0]
                 rate_change[i] = row['rate_change'].values[0]
@@ -182,6 +186,9 @@ def mergeWithVariables(merged_dic):
                 credit_spread[i] = row['credit_spread'].values[0]
                 ip_growth_yoy[i] = row['ip_growth_yoy'].values[0]
                 unemployment_change[i] = row['unemployment_change'].values[0]
+
+
+
         data['inflation_yoy'] = inflation_yoy.tolist()
         data['rate_change'] = rate_change.tolist()
         data['term_spread'] = term_spread.tolist()
@@ -215,12 +222,10 @@ def mergeWithVariables(merged_dic):
     return merged_dic
 
 
-with open("Data/MergedData/merged_dic_1.js", "r", encoding="utf-8") as f:
-    merged_dic = json.load(f)
- 
-print(len(merged_dic["60628"].keys()))
-print(list(merged_dic["60628"].keys()))
+#with open(f"MergedVariables/merged_dic_v{num}.js", "w", encoding="utf-8") as f:
+#    json.dump(merged_dic, f, indent=2)
 
-
+#print(merged_dic["60628"].keys()) 
+#print(len(merged_dic["60628"].keys()))
 
 
