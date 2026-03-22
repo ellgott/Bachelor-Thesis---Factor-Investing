@@ -1,7 +1,6 @@
 import mlflow
 from pathlib import Path
 import pandas as pd
-import import_ipynb
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 #from V1.V1_class_main import FactorInvestingModel

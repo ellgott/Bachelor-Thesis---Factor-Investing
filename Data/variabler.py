@@ -1,16 +1,19 @@
 import numpy as np
 import pandas as pd
 import json
+from pathlib import Path
 
 # combined_dictionary kommer från merged_dic.py
 # macro_features.csv innehåller: observation_date,inflation_yoy,rate_change,term_spread,credit_spread,ip_growth_yoy,unemployment_change
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 def mergeWithVariables(merged_dic):
 
     '''Skapar nya variabler med hjälp av mergeade dictionaries och makrodata'''
 
     # hämta makrodata
-    macro = pd.read_csv("macro_features.csv", parse_dates=["observation_date"])
+    macro = pd.read_csv(BASE_DIR / "Data" / "macro_features.csv", parse_dates=["observation_date"])
     macro['year_month'] = macro['observation_date'].dt.to_period('M')
     
     new_features = {}
@@ -220,10 +223,6 @@ def mergeWithVariables(merged_dic):
     return merged_dic
 
 
-#with open(f"MergedVariables/merged_dic_v{num}.js", "w", encoding="utf-8") as f:
-#    json.dump(merged_dic, f, indent=2)
 
-#print(merged_dic["60628"].keys()) 
-#print(len(merged_dic["60628"].keys()))
 
 
