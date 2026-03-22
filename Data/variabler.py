@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 import json
+from pathlib import Path
 
 # combined_dictionary kommer från merged_dic.py
 # macro_features.csv innehåller: observation_date,inflation_yoy,rate_change,term_spread,credit_spread,ip_growth_yoy,unemployment_change
