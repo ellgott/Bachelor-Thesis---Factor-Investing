@@ -31,7 +31,7 @@ class FactorInvestingModel():
         self.time_span = ['2017-01-31', '2023-02-28'] 
         self.dt = 3
 
-        self.dic_list = createDictionaries()
+        self.total_dictionary, self.dic_list = createDictionaries()
 
         companies = {c for dic in self.dic_list for c in dic}
         self.companies = companies
@@ -88,8 +88,10 @@ class FactorInvestingModel():
         self.float_X = np.asarray(float_rows) if float_rows else np.empty((0, len(self.parametres)))
         self.float_y = np.asarray(float_y, dtype=float)
         self.float_meta = float_meta
+        self.data_points = self.float_X.shape[0]
 
         print(f'A matrix of shape {self.float_X.shape} has been built.')
+
 
         
 
@@ -142,7 +144,6 @@ class FactorInvestingModel():
                     for param in self.parametres:
                         v = self._safe_float(company[param][i]) # Hämtar värdet av varje parameter för det specifika företaget och datumet
                         if v is None:
-                            print(f'{key} has no {param} in {dates[i]}') 
                             add = False
                             break
                         row.append(v) # Om värdet finns läggs det till i raden
@@ -261,11 +262,12 @@ class FactorInvestingModel():
             company (str): Företagets namn eller ticker-symbol
             date (str): Datum i formatet 'YYYY-MM-DD'
         """
-        if company in self.file:
+        
+        if company in self.total_dictionary:
             key = company
         else: 
             key = None
-            for k, comp in self.file.items():
+            for k, comp in self.total_dictionary.items():
                 if "TICKER" in comp and company in comp["TICKER"]:
                     key = k
                     break
@@ -273,7 +275,7 @@ class FactorInvestingModel():
                 raise ValueError(f"Company {company} not found in data.")
             
         # Hämtar bolagets data samt datum 
-        comp = self.file[key]
+        comp = self.total_dictionary[key]
         dates = comp['date']
 
         try:

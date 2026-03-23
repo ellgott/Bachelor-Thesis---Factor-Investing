@@ -3,22 +3,19 @@ from pathlib import Path
 import pandas as pd
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-#from V1.V1_class_main import FactorInvestingModel
 from V1.Parametrar_enum import Parameter, regressionType, Alla_parametrar
 from Tests.ValidationV1_sc import *
-
 from V1.test_v1_class import FactorInvestingModel
 
 parametres = [ # Välj paramterar
-    Alla_parametrar.LOG_MCAP.value,
-    Alla_parametrar.MOM12_1.value,
-    Alla_parametrar.MOM6_1.value,
-    Alla_parametrar.REV1.value,
-    Alla_parametrar.VOL12.value,
-    Alla_parametrar.TURNOVER.value,
+    Alla_parametrar.unemployment_change.value,
+    Alla_parametrar.inflation_yoy.value,
+    Alla_parametrar.ASSET_GROWTH.value,
+    Alla_parametrar.BID.value,
+    Alla_parametrar.LEVERAGE.value
 ]
                   
-reg = regressionType.ElasticNet # Välj regressionsmetod
+reg = regressionType.OLS # Välj regressionsmetod
 reg_name = reg.value
 
 train_span = ['2008-01', '2020-02']
@@ -82,7 +79,8 @@ training_specifications = {'Training dates': train_span,
               'Months predicted ahead': dt,
               'Regression type': reg_name,
               'Test dates': test_span,
-              'Training parametres': parametres
+              'Training parametres': parametres,
+              'Datapoints used in training': Model.data_points
 }
 
 
