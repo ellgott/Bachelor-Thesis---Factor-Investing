@@ -3,7 +3,6 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from Data.merged_dic import mergeDatasets
 from Data.variabler import mergeWithVariables
-from pathlib import Path
 import json
 from collections import defaultdict
 
