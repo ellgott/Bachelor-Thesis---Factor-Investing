@@ -48,7 +48,7 @@ for comp in Model.companies:
     
         p_return, p_price, corr_return, corr_price = Model.makePred(comp, date)
 
-        print(p_return, p_price, corr_return, corr_price)
+        #print(p_return, p_price, corr_return, corr_price)
         if all(x is not None for x in [p_return, p_price, corr_return, corr_price]):
 
             predicted_return.append(p_return)
@@ -97,6 +97,8 @@ with mlflow.start_run(run_name=f'{reg_name} Evaluation'): # Starta logging
 
     for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
         mlflow.log_metric(test, result)
+
+Model.print_skip_summary()
 
 print("Hej")
 

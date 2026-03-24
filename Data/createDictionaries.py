@@ -34,7 +34,7 @@ def createDictionaries():
 
     return total_dictionary, dic_list
 
-total, list = createDictionaries()
+total, dic_list = createDictionaries()
 
 with open(f"test_total.js", "w", encoding="utf-8") as f:
     json.dump(total, f, ensure_ascii=False, indent=2)
