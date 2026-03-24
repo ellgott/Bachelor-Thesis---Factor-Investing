@@ -4,8 +4,8 @@ data_izq.js
 V1/Ella_test.py
 __pycache__/
 venv
-Data/crsp_2.csv
+Data/csvFiles/crsp_2.csv
 MergedData/merged_dic_*
 MergedVariables/merged_dic_v*
 Data/__pycache__
-V1/__pycache
+V1/__pycache__

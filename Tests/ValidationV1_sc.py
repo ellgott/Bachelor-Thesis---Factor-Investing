@@ -3,7 +3,7 @@ import pandas as pd
 from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
 from scipy.stats import spearmanr
 
-def build_eval_df(y_true_price, y_pred_price, meta_val):
+def build_eval_df(y_true_price, y_pred_price, y_true_return, y_pred_return, meta_val):
 
     if isinstance(meta_val, list):
         meta_val = pd.DataFrame(meta_val)
@@ -15,10 +15,8 @@ def build_eval_df(y_true_price, y_pred_price, meta_val):
     eval_df["y_true_price"] = np.asarray(y_true_price, dtype=float)
     eval_df["y_pred_price"] = np.asarray(y_pred_price, dtype=float)
 
-    eval_df["price_t"] = eval_df["prc_t"].astype(float)
-
-    eval_df["ret_true"] = (eval_df["y_true_price"] - eval_df["price_t"]) / eval_df["price_t"]
-    eval_df["ret_pred"] = (eval_df["y_pred_price"] - eval_df["price_t"]) / eval_df["price_t"]
+    eval_df["ret_true"] = y_true_return
+    eval_df["ret_pred"] = y_pred_return
 
     eval_df["date_t"] = pd.to_datetime(eval_df["date_t"])
 
@@ -367,8 +365,8 @@ def validate_model(model, X_val, y_val_price, meta_val, model_name="Model", k=No
     )
 
     reg_metrics = compute_regression_metrics(
-        y_true=eval_df["y_true_price"],
-        y_pred=eval_df["y_pred_price"],
+        y_true=eval_df["y_true_return"],
+        y_pred=eval_df["y_pred_return"],
         k=k
     )
 
@@ -394,12 +392,12 @@ def validate_model(model, X_val, y_val_price, meta_val, model_name="Model", k=No
     return eval_df, portfolio_df, results_row
 
 
-def run_all_validation(y_true_price, y_pred_price, meta_val, k=None, top_n=10, bottom_n=10):
+def run_all_validation(y_true_price, y_pred_price, y_true_return, y_pred_return, meta_val, k=None, top_n=10, bottom_n=10):
 
     if len(y_true_price) != len(y_pred_price) or len(y_true_price) != len(meta_val):
         raise ValueError("Input lengths must match.")
 
-    eval_df = build_eval_df(y_true_price, y_pred_price, meta_val)
+    eval_df = build_eval_df(y_true_price, y_pred_price, y_true_return, y_pred_return, meta_val)
 
     reg_metrics = compute_regression_metrics(
         y_true=eval_df["y_true_price"],
