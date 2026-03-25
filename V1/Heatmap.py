@@ -26,32 +26,41 @@ file_path = BASE_DIR / "Data" / "merged_dic_v1.js"
 with open(file_path, "r", encoding="utf-8") as f:
     data = json.load(f)
 
-
-comp = data["60628"]
-
 # ------------------------------------------------------------
 # Bygger DataFrame
 # ------------------------------------------------------------
-series_dict = {}
+all_dfs = []
 
-for var in features:
-    if var not in comp:
+for firm_id, comp in data.items():
+    series_dict = {}
+
+    for var in features:
+        if var not in comp:
+            continue
+
+        values = comp[var]
+        series_dict[var] = pd.Series(values, name=var)
+
+    if not series_dict:
         continue
 
-    values = comp[var]
-    series_dict[var] = pd.Series(values, name=var)
+    df_firm = pd.DataFrame(series_dict)
+    df_firm["firm_id"] = firm_id
+    all_dfs.append(df_firm)
 
-df = pd.DataFrame(series_dict)
+df = pd.concat(all_dfs, ignore_index=True)
 
 for col in df.columns:
-    df[col] = pd.to_numeric(df[col], errors="coerce")
+    if col in features:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
 
 df = df.dropna(axis=1, thresh=max(5, len(df) // 4))
 
 # ------------------------------------------------------------
 # Heatmap
 # ------------------------------------------------------------
-corr = df.corr()
+existing_features = [col for col in features if col in df.columns]
+corr = df[existing_features].corr()
 
 plt.figure(figsize=(10,8))
 plt.imshow(corr)

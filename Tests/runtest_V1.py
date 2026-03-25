@@ -10,12 +10,12 @@ from Tests.ValidationV1_sc import *
 from V1.test_v1_class import FactorInvestingModel
 
 parametres = [ # Välj paramterar
-    Alla_parametrar.LOG_MCAP.value,
     Alla_parametrar.MOM12_1.value,
     Alla_parametrar.MOM6_1.value,
     Alla_parametrar.REV1.value,
     Alla_parametrar.VOL12.value,
     Alla_parametrar.TURNOVER.value,
+    Alla_parametrar.LOG_MCAP.value
 ]
                   
 reg = regressionType.ElasticNet # Välj regressionsmetod

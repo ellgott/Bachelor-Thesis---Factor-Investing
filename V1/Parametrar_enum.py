@@ -223,6 +223,13 @@ class TimeMeta(Enum):
     costat = Alla_parametrar.costat.value
     curcdq = Alla_parametrar.curcdq.value
 
+# SENTIMENT
+class Sentiment(Enum):
+    VIX = 'VIX'                # Implied vol of S&P 500 options
+    VVIX = 'VVIX'              # Volatility of VIX (vol-of-vol)
+    FG = 'FG'                  # CNN Fear & Greed Index (0-100)
+    VVIX_VIX = 'VVIX_VIX'     # VVIX/VIX ratio (regime instability)
+
 # ------------------------------------------------------------------
 # Testgrupper
 # ------------------------------------------------------------------

@@ -9,7 +9,7 @@ import json
 from typing import Tuple, Dict
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet
 import warnings
-from Data.createDictionaries import createDictionaries
+
 from V1.date_resolver import resolve_month_date
 
 warnings.filterwarnings("ignore")
@@ -35,15 +35,13 @@ class FactorInvestingModel():
         self.time_span = ['2017-01-31', '2023-02-28'] 
         self.dt = 3
 
-        self.dic_list = createDictionaries()
-
-        companies = {c for dic in self.dic_list for c in dic}
-        self.companies = companies
-        print(f'Data from {len(companies)} companies successfully loaded.')
+        self.companies = self.file.keys()
 
     def chooseParametres(self, parameters, time_span, dt=3):
 
         self.parametres = parameters # Välj paramterar
+        #self.time_span = time_span # Välj tidsfönster
+        #self.dt = dt
         self.dt = dt
 
         start_date = resolve_month_date(time_span[0], self.file, prefer="most_common")
@@ -93,8 +91,6 @@ class FactorInvestingModel():
         self.float_y = np.asarray(float_y, dtype=float)
         self.float_meta = float_meta
 
-        print(f'A matrix of shape {self.float_X.shape} has been built.')
-
         
 
     def _buildMatrice(self):
@@ -108,63 +104,59 @@ class FactorInvestingModel():
         start_dt = pd.to_datetime(self.time_span[0])
         end_dt = pd.to_datetime(self.time_span[1])
 
-        print('Starts building matrix...')
+        for key in self.file.keys():
+            company = self.file[key] # Hämtar bolagets data samt datum
+            dates = company['date']
+            parsed_dates = pd.to_datetime(dates) # Gör om datumen till pandas datetime-objekt för att kunna jämföra dem med start- och slutdatumet
 
-        for dictionary in self.dic_list: # Itererar över flera dictionaries
+            # Bygger en lista med alla index i där datumet ligger inom det valda tidsspannet
+            valid_idx = [i for i, d in enumerate(parsed_dates) if start_dt <= d <= end_dt] 
 
-            for key in dictionary.keys():
-                company = dictionary[key] # Hämtar bolagets data samt datum
-                dates = company['date']
-                parsed_dates = pd.to_datetime(dates) # Gör om datumen till pandas datetime-objekt för att kunna jämföra dem med start- och slutdatumet
+            # Hoppar över bolag som inte har några giltiga datum i det valda tidsspannet
+            if len(valid_idx) == 0:
+                print(f'Company {key} lacks data in the chosen time span')
+                continue
 
-                # Bygger en lista med alla index i där datumet ligger inom det valda tidsspannet
-                valid_idx = [i for i, d in enumerate(parsed_dates) if start_dt <= d <= end_dt] 
+            for i in valid_idx:
+                j = i + self.dt
 
-                # Hoppar över bolag som inte har några giltiga datum i det valda tidsspannet
-                if len(valid_idx) == 0:
-                    print(f'Company {key} lacks data in the chosen time span')
+                if j >= len(dates): # Dubbelkollar så att vi inte går utanför listan när vi kollar dt månader framåt
                     continue
 
-                for i in valid_idx:
-                    j = i + self.dt
+                if pd.to_datetime(dates[j]) > end_dt: # Framtida datum måste ligga innanför valt intervall
+                    continue
 
-                    if j >= len(dates): # Dubbelkollar så att vi inte går utanför listan när vi kollar dt månader framåt
-                        continue
+                prc_t_f = self._safe_float(company['PRC'][i])
+                prc_f_f = self._safe_float(company['PRC'][j])
 
-                    if pd.to_datetime(dates[j]) > end_dt: # Framtida datum måste ligga innanför valt intervall
-                        continue
+                if prc_t_f is None or prc_f_f is None:
+                    continue
 
-                    prc_t_f = self._safe_float(company['PRC'][i])
-                    prc_f_f = self._safe_float(company['PRC'][j])
+                row = []
+                add = True
 
-                    if prc_t_f is None or prc_f_f is None:
-                        continue
+                for param in self.parametres:
+                    v = self._safe_float(company[param][i]) # Hämtar värdet av varje parameter för det specifika företaget och datumet
+                    if v is None:
+                        print(f'{key} has no {param} in {dates[i]}') 
+                        add = False
+                        break
+                    row.append(v) # Om värdet finns läggs det till i raden
 
-                    row = []
-                    add = True
+                if add:
+                    columns.append(row)
+                    y.append(prc_f_f / prc_t_f - 1.0)
 
-                    for param in self.parametres:
-                        v = self._safe_float(company[param][i]) # Hämtar värdet av varje parameter för det specifika företaget och datumet
-                        if v is None:
-                            print(f'{key} has no {param} in {dates[i]}') 
-                            add = False
-                            break
-                        row.append(v) # Om värdet finns läggs det till i raden
-
-                    if add:
-                        columns.append(row)
-                        y.append(prc_f_f / prc_t_f - 1.0)
-
-                        # Sparar metadata för varje rad i X och y, kan användas för att analysera resultaten senare
-                        meta.append({
-                            'company': key,
-                            'date_t': dates[i],
-                            'date_f': dates[j],
-                            "i": i,
-                            "j": j,
-                            'prc_t': prc_t_f,
-                            'prc_f': prc_f_f
-                        })
+                    # Sparar metadata för varje rad i X och y, kan användas för att analysera resultaten senare
+                    meta.append({
+                        'company': key,
+                        'date_t': dates[i],
+                        'date_f': dates[j],
+                        "i": i,
+                        "j": j,
+                        'prc_t': prc_t_f,
+                        'prc_f': prc_f_f
+                    })
             
         self.X = np.asarray(columns, dtype=float)
         self.y = np.asarray(y, dtype=float)
@@ -351,4 +343,3 @@ class FactorInvestingModel():
 
         pass 
         
-
