@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet
 import warnings
-from Data.createDictionaries import createDictionaries
+
 from V1.date_resolver import resolve_month_date
 from collections import defaultdict
 warnings.filterwarnings("ignore")
@@ -37,6 +37,8 @@ class FactorInvestingModel():
 
     def chooseParametres(self, parameters, time_span, dt=3):
         self.parametres = parameters # Välj paramterar
+        #self.time_span = time_span # Välj tidsfönster
+        #self.dt = dt
         self.dt = dt
 
         start_date = resolve_month_date(time_span[0], self.total_dictionary, prefer="most_common")
@@ -103,7 +105,18 @@ class FactorInvestingModel():
         start_dt = pd.to_datetime(self.time_span[0])
         end_dt = pd.to_datetime(self.time_span[1])
 
-        print('Starts building matrix...')
+        for key in self.file.keys():
+            company = self.file[key] # Hämtar bolagets data samt datum
+            dates = company['date']
+            parsed_dates = pd.to_datetime(dates) # Gör om datumen till pandas datetime-objekt för att kunna jämföra dem med start- och slutdatumet
+
+            # Bygger en lista med alla index i där datumet ligger inom det valda tidsspannet
+            valid_idx = [i for i, d in enumerate(parsed_dates) if start_dt <= d <= end_dt] 
+
+            # Hoppar över bolag som inte har några giltiga datum i det valda tidsspannet
+            if len(valid_idx) == 0:
+                print(f'Company {key} lacks data in the chosen time span')
+                continue
 
         for key, company in self.total_dictionary.items():
             if 'date' not in company or 'PRC' not in company:
