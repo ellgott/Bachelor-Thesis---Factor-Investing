@@ -40,8 +40,6 @@ class FactorInvestingModel():
     def chooseParametres(self, parameters, time_span, dt=3):
 
         self.parametres = parameters # Välj paramterar
-        #self.time_span = time_span # Välj tidsfönster
-        #self.dt = dt
         self.dt = dt
 
         start_date = resolve_month_date(time_span[0], self.file, prefer="most_common")
