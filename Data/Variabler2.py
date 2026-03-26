@@ -14,7 +14,7 @@ from pathlib import Path
 # combined_dictionary kommer från merged_dic.py
 # macro_features.csv innehåller: observation_date,inflation_yoy,rate_change,term_spread,credit_spread,ip_growth_yoy,unemployment_change
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = PROJECT_ROOT / "Data"
 
 def mergeWithVariables(merged_dic):
@@ -264,7 +264,7 @@ if __name__ == "__main__":
     import random
 
     # Ladda merged_dic
-    with open(DATA_DIR / "merged_dic_v1.js", "r", encoding="utf-8") as f:
+    with open(DATA_DIR / "merged_dic.js", "r", encoding="utf-8") as f:
         merged_dic = json.load(f)
 
     # Kör funktionen
