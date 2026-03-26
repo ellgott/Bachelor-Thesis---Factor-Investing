@@ -5,8 +5,8 @@ import pandas as pd
 
 BASE_DIR = Path(__file__).resolve().parent.parent 
 
-compustat_file = BASE_DIR / "Data" / "Dataframe" / "compustat_matrix.parquet"
-crsp_file = BASE_DIR / "Data" / "Dataframe" / "crsp_matrix.parquet"
+compustat_file = BASE_DIR / "Data" / "Dataframes" / "compustat_matrix.parquet"
+crsp_file = BASE_DIR / "Data" / "Dataframes" / "crsp_matrix.parquet"
 
 df_compustat = pd.read_parquet(compustat_file)
 df_crsp = pd.read_parquet(crsp_file)
@@ -29,6 +29,7 @@ df_expanded["datadate"] = df_expanded["datadate"] + df_expanded["offset"] # Läg
 
 df_compustat = df_expanded.drop(columns="offset") # Ta bort hjälpkolumn
 
+
 # Ändra crsp-date till datumobjekt, enbart månader
 df_crsp["date"] = pd.to_datetime(df_crsp["date"])
 df_crsp["date"] = df_crsp["date"].dt.to_period('M')
@@ -37,7 +38,7 @@ df_crsp["date"] = df_crsp["date"].dt.to_period('M')
 # Matcha på cusip och NCUSIP
 
 df_compustat['cusip'] = df_compustat['cusip'].str[:-1]
-df_crsp['NCUSIP'] = df_crsp['NCUSIP'].str[::]
+df_crsp['CUSIP'] = df_crsp['CUSIP'].str[::]
 
 df_merged = df_crsp.merge(
     df_compustat,
@@ -55,10 +56,10 @@ print(df_crsp.shape)
 
 print(df_merged.head())
 print(df_merged.shape)
-# Vi får matchning fler än en gång för varje compustat-rad..?
+
 
 # Sparar som dataframe
-df_merged.to_parquet("merged_df.parquet", engine="pyarrow", compression="snappy")
+#df_merged.to_parquet("merged_df.parquet", engine="pyarrow", compression="snappy")
 
 
 
