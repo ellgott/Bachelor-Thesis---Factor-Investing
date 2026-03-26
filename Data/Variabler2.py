@@ -1,15 +1,8 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-Created on Thu Mar 26 11:46:04 2026
-
-@author: vilgotparsmo
-"""
-
 import numpy as np
 import pandas as pd
 import json
 from pathlib import Path
+from merged_dic import mergeDatasets
 
 # combined_dictionary kommer från merged_dic.py
 # macro_features.csv innehåller: observation_date,inflation_yoy,rate_change,term_spread,credit_spread,ip_growth_yoy,unemployment_change
@@ -81,7 +74,6 @@ def mergeWithVariables(merged_dic):
         #Hjälpvariabler: pris och volym
         prices = np.array([safe_float(p) for p in pad_list(data.get('PRC'), n)])
         volume = np.array([safe_float(v) for v in pad_list(data.get('VOL'), n)])
-        shares = np.array([safe_float(sh) for sh in pad_list(data.get('CFACSHR'), n)])
 
 
         #Företagsvariabler.   #Bm=seqq/mkvaltq.  Market cap=mkvaltq
@@ -95,6 +87,7 @@ def mergeWithVariables(merged_dic):
             LOG_MCAP = np.full(n, np.nan)
         data['BM'] = BM.tolist()
         data['LOG_MCAP'] = LOG_MCAP.tolist()
+
 
         # ROA = oiadpq / atq  (operating income / total assets)
         try:
@@ -197,7 +190,15 @@ def mergeWithVariables(merged_dic):
 
         #Turnover skit i den så länge
         #TURNOVER = volume / shares
-        #data['TURNOVER'] = TURNOVER.tolist()
+        #data['TURNOVER'] = TURNOVER.tolist()¨
+
+        #Turnover 
+        try:
+            TURNOVER = np.where(market_cap > 0, volume / market_cap, np.nan)
+        except Exception:
+            TURNOVER = np.full(n, np.nan)
+        data['TURNOVER'] = TURNOVER.tolist()
+
 
         # Earnings yield = piq / mkvaltq
         try:
@@ -261,14 +262,17 @@ def mergeWithVariables(merged_dic):
 
 if __name__ == "__main__":
     import json
-    import random
+    
+    # 1) Bygg bas-dictionaryn från CRSP + Compustat
+    merged_dic = mergeDatasets("CRSP_1.js")
 
-    # Ladda merged_dic
-    with open(DATA_DIR / "merged_dic.js", "r", encoding="utf-8") as f:
-        merged_dic = json.load(f)
-
-    # Kör funktionen
+    # 2) Lägg till nya variabler i merged_dic
     merged_dic = mergeWithVariables(merged_dic)
+
+    # 3) Spara uppdaterad dictionary till fil
+    with open(DATA_DIR / "merged_dic_with_variables.js", "w", encoding="utf-8") as f:
+        json.dump(merged_dic, f, ensure_ascii=False, indent=2)
+
 
     print("\n=== GLOBAL VERIFIERING AV VARIABLER ===")
 
