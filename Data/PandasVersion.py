@@ -2,7 +2,7 @@ import pandas as pd
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-output_file = BASE_DIR / "Data" / "Dataframe" / "crsp_matrix.parquet"
+output_file = BASE_DIR / "Data" / "Dataframes" / "crsp_matrix.parquet"
 input_file = BASE_DIR / "Data" / "csvFiles"/ "crsp_2.csv"
 input_file_2 = BASE_DIR / "Data" / "csvFiles"/ "crsp_1.csv"
 
@@ -12,7 +12,7 @@ key = "PERMNO"
 
 # Kolumner du vill ha
 cols = ["PERMNO", "date",'RET', 'PRC', 'VOL',
-        'CFACSHR', 'EXCHCD', 'SICCD', 'NCUSIP', 'TICKER']
+        'CFACSHR', 'EXCHCD', 'SICCD', 'NCUSIP', 'TICKER', 'CUSIP']
 
 # Definiera vilka som ska vara float
 float_cols = ['PRC', 'VOL', 'CFACSHR', 'EXCHCD']
@@ -42,12 +42,13 @@ df = pd.concat([df,df_2], ignore_index=True)
 
 df["date"] = pd.to_datetime(df["date"])
 
-idx = df.groupby(df["date"].dt.to_period("M"))["date"].idxmax()
+max_dates = df.groupby(df["date"].dt.to_period("M"))["date"].transform("max")
 
-# Filtrera dataframe
-df = df.loc[idx].sort_values("date")
+# Behåll alla rader som matchar detta datum
+df = df[df["date"] == max_dates]
 
 print(df.head())
+print(df.shape)
 # Spara som Parquet
 df.to_parquet(output_file, engine="pyarrow", compression="snappy")
 
