@@ -1,7 +1,7 @@
 import pandas as pd
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent # Hämta data ur mappen Data/ och sätter home-directory till föregående mapp
+BASE_DIR = Path(__file__).resolve().parent.parent
 output_file = BASE_DIR / "Data" / "crsp_matrix.parquet"
 input_file = BASE_DIR / "Data" / "csvFiles"/ "crsp_2.csv"
 input_file_2 = BASE_DIR / "Data" / "csvFiles"/ "crsp_1.csv"

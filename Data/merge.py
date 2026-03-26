@@ -50,7 +50,7 @@ df_merged = df_crsp.merge(
 print(df_merged.head())
 print(df_merged.shape)
 
-# Vi får matchning fler än en gång för varje compustat-rad...
+# Vi får matchning fler än en gång för varje compustat-rad..?
 
 # Sparar som dataframe
 df_merged.to_parquet("merged_df.parquet", engine="pyarrow", compression="snappy")
