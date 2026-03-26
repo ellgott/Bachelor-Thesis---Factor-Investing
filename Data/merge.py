@@ -5,8 +5,8 @@ import pandas as pd
 
 BASE_DIR = Path(__file__).resolve().parent.parent 
 
-compustat_file = BASE_DIR / "Data" / "Dataframes" / "compustat_matrix.parquet"
-crsp_file = BASE_DIR / "Data" / "Dataframes" / "crsp_matrix.parquet"
+compustat_file = BASE_DIR / "Data" / "Dataframe" / "compustat_matrix.parquet"
+crsp_file = BASE_DIR / "Data" / "Dataframe" / "crsp_matrix.parquet"
 
 df_compustat = pd.read_parquet(compustat_file)
 df_crsp = pd.read_parquet(crsp_file)
@@ -47,11 +47,18 @@ df_merged = df_crsp.merge(
 )
 
 
+print(df_compustat.head())
+print(df_compustat.shape)
+
+print(df_crsp.head())
+print(df_crsp.shape)
+
 print(df_merged.head())
 print(df_merged.shape)
-
 # Vi får matchning fler än en gång för varje compustat-rad..?
 
 # Sparar som dataframe
 df_merged.to_parquet("merged_df.parquet", engine="pyarrow", compression="snappy")
+
+
 

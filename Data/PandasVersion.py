@@ -2,7 +2,7 @@ import pandas as pd
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-output_file = BASE_DIR / "Data" / "crsp_matrix.parquet"
+output_file = BASE_DIR / "Data" / "Dataframe" / "crsp_matrix.parquet"
 input_file = BASE_DIR / "Data" / "csvFiles"/ "crsp_2.csv"
 input_file_2 = BASE_DIR / "Data" / "csvFiles"/ "crsp_1.csv"
 
@@ -40,9 +40,16 @@ df_2 = pd.read_csv(
 
 df = pd.concat([df,df_2], ignore_index=True)
 
+df["date"] = pd.to_datetime(df["date"])
+
+idx = df.groupby(df["date"].dt.to_period("M"))["date"].idxmax()
+
+# Filtrera dataframe
+df = df.loc[idx].sort_values("date")
+
 print(df.head())
 # Spara som Parquet
-#df.to_parquet(output_file, engine="pyarrow", compression="snappy")
+df.to_parquet(output_file, engine="pyarrow", compression="snappy")
 
 print(output_file.exists()) 
 
