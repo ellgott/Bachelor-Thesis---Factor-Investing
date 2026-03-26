@@ -260,6 +260,74 @@ def mergeWithVariables(merged_dic):
 
     return merged_dic
 
+
+def z_standardize_cross_sectional(merged_dic, feature_names, date_key="date", suffix="_z"):
+    """
+    Tvärsnittsvis z-standardisering per månad.
+    För varje månad beräknas mean/std över alla bolag för respektive feature.
+    Resultatet sparas som nya variabler med suffix, t.ex. BM_z.
+    """
+    if not merged_dic:
+        return merged_dic
+
+    month_values = {feature: {} for feature in feature_names}
+
+    # 1) Samla värden per månad och feature över alla bolag
+    for permno, data in merged_dic.items():
+        dates = data.get(date_key, [])
+        for feature in feature_names:
+            vals = data.get(feature, [])
+            n = min(len(dates), len(vals))
+            for i in range(n):
+                date_val = dates[i]
+                if date_val is None:
+                    continue
+                month = str(date_val)[:7]
+                try:
+                    val = float(vals[i])
+                except (TypeError, ValueError):
+                    continue
+                if np.isnan(val):
+                    continue
+                month_values[feature].setdefault(month, []).append(val)
+
+    # 2) Beräkna mean/std per månad och feature
+    month_stats = {feature: {} for feature in feature_names}
+    for feature in feature_names:
+        for month, arr in month_values[feature].items():
+            if len(arr) < 2:
+                month_stats[feature][month] = (np.nan, np.nan)
+                continue
+            mean = float(np.mean(arr))
+            std = float(np.std(arr, ddof=0))
+            month_stats[feature][month] = (mean, std)
+
+    # 3) Applicera z-score i varje bolagsserie
+    for permno, data in merged_dic.items():
+        dates = data.get(date_key, [])
+        for feature in feature_names:
+            vals = data.get(feature, [])
+            n = min(len(dates), len(vals))
+            z_vals = [np.nan] * len(vals)
+            for i in range(n):
+                date_val = dates[i]
+                if date_val is None:
+                    continue
+                month = str(date_val)[:7]
+                try:
+                    val = float(vals[i])
+                except (TypeError, ValueError):
+                    continue
+                if np.isnan(val):
+                    continue
+                mean, std = month_stats[feature].get(month, (np.nan, np.nan))
+                if np.isnan(mean) or np.isnan(std) or std == 0:
+                    continue
+                z_vals[i] = (val - mean) / std
+            data[f"{feature}{suffix}"] = z_vals
+
+    return merged_dic
+
 if __name__ == "__main__":
     import json
     
@@ -269,9 +337,22 @@ if __name__ == "__main__":
     # 2) Lägg till nya variabler i merged_dic
     merged_dic = mergeWithVariables(merged_dic)
 
-    # 3) Spara uppdaterad dictionary till fil
-    with open(DATA_DIR / "merged_dic_with_variables.js", "w", encoding="utf-8") as f:
-        json.dump(merged_dic, f, ensure_ascii=False, indent=2)
+    # 3) Z-standardisera kontinuerliga features tvärsnittsvis per månad
+    features_to_zscore = [
+        "BM", "LOG_MCAP", "ROA", "ROE", "OP", "GP",
+        "ASSET_GROWTH", "SALES_GROWTH_YOY", "SOLIDITY", "LEVERAGE",
+        "MOM12_1", "MOM6_1", "REV1", "VOL12", "TURNOVER", "EP", "CFP",
+        "inflation_yoy", "rate_change", "term_spread", "credit_spread",
+        "ip_growth_yoy", "unemployment_change",
+    ]
+    merged_dic = z_standardize_cross_sectional(merged_dic, features_to_zscore)
+
+    # 4) Spara uppdaterad dictionary till fil
+    # with open(DATA_DIR / "merged_dic_with_variables.js", "w", encoding="utf-8") as f:
+    #     json.dump(merged_dic, f, ensure_ascii=False, indent=2)
+
+    # print(merged_dic["60628"].keys()) 
+    # print(len(merged_dic["60628"].keys()))
 
 
     print("\n=== GLOBAL VERIFIERING AV VARIABLER ===")
@@ -299,3 +380,4 @@ if __name__ == "__main__":
         ok = stats[var]["ok"]
         pct = (ok / total) * 100 if total > 0 else 0
         print(f"{var:20s}: {ok:8d}/{total:8d} värden OK ({pct:.2f}%)")
+
