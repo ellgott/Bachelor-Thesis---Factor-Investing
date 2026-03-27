@@ -3,11 +3,11 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import json
 from pathlib import Path
+from typing import Tuple, Dict
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet
 import warnings
 
 from V1.date_resolver import resolve_month_date
-from collections import defaultdict
 warnings.filterwarnings("ignore")
 
 # To do:
@@ -19,28 +19,29 @@ warnings.filterwarnings("ignore")
 class FactorInvestingModel():
 
     def __init__(self):
+
+        BASE_DIR = Path(__file__).resolve().parent.parent # Hämta data ur mappen Data/ och sätter home-directory till föregående mapp
+        
+        file = BASE_DIR / "Data" / "merged_dic_v1.js"
+
+        with open(file, "r", encoding="utf-8") as f:
+            self.file = json.load(f)
+
         self.parametres = ['EXCHCD','SICCD','NCUSIP','TICKER'] # Dessa sätts som standard om ingenting annat anges
         self.time_span = ['2017-01-31', '2023-02-28'] 
         self.dt = 3
 
-        self.total_dictionary, _ = createDictionaries()
-
-        self.companies = set(self.total_dictionary.keys())
-        print(f'Data from {len(self.companies)} companies successfully loaded.')
-
-        self.skip_stats = {
-            "missing_param": defaultdict(int),
-            "invalid_value": defaultdict(int),
-            "no_date": defaultdict(int),
-            "bad_date": defaultdict(int) 
-        }
+        self.companies = self.file.keys()
 
     def chooseParametres(self, parameters, time_span, dt=3):
+
         self.parametres = parameters # Välj paramterar
+        #self.time_span = time_span # Välj tidsfönster
+        #self.dt = dt
         self.dt = dt
 
-        start_date = resolve_month_date(time_span[0], self.total_dictionary, prefer="most_common")
-        end_date = resolve_month_date(time_span[1], self.total_dictionary, prefer="most_common")
+        start_date = resolve_month_date(time_span[0], self.file, prefer="most_common")
+        end_date = resolve_month_date(time_span[1], self.file, prefer="most_common")
 
         self.time_span = [start_date, end_date]
     
@@ -77,18 +78,14 @@ class FactorInvestingModel():
         for row, y_val, meta_val in zip(self.X, self.y, self.meta): # zip gör att man behandlar varje rad i X och motsvarande y-värde samtidigt
             float_row = [self._convertToFloat(d) for d in row]
             
-            if np.all(np.isfinite(float_row)) and np.isfinite(y_val):
+            if np.all(np.isfinite(float_row)):
                 float_rows.append(float_row)
                 float_y.append(y_val)
                 float_meta.append(meta_val)
         
-        self.float_X = np.asarray(float_rows, dtype=float) if float_rows else np.empty((0, len(self.parametres)))
+        self.float_X = np.asarray(float_rows) if float_rows else np.empty((0, len(self.parametres)))
         self.float_y = np.asarray(float_y, dtype=float)
         self.float_meta = float_meta
-        self.data_points = self.float_X.shape[0]
-
-        print(f'A matrix of shape {self.float_X.shape} has been built.')
-
 
         
 
@@ -116,33 +113,13 @@ class FactorInvestingModel():
                 print(f'Company {key} lacks data in the chosen time span')
                 continue
 
-        for key, company in self.total_dictionary.items():
-            if 'date' not in company or 'PRC' not in company:
-                print(f"Company {key} lacks required date/PRC data")
-                continue
-
-            dates = company['date']
-            parsed_dates = pd.to_datetime(dates, errors="coerce") # Gör om datumen till pandas datetime-objekt för att kunna jämföra dem med start- och slutdatumet
-
-            # Bygger en lista med alla index i där datumet ligger inom det valda tidsspannet
-            valid_idx = [i for i, d in enumerate(parsed_dates) if start_dt <= d <= end_dt] 
-
-            # Hoppar över bolag som inte har några giltiga datum i det valda tidsspannet
-            if len(valid_idx) == 0:
-                print(f'Company {key} lacks data in the chosen time span')
-                continue
-
             for i in valid_idx:
                 j = i + self.dt
 
                 if j >= len(dates): # Dubbelkollar så att vi inte går utanför listan när vi kollar dt månader framåt
                     continue
 
-                future_date = pd.to_datetime(dates[j], errors='coerce')
-                if pd.isna(future_date) or future_date > end_dt:
-                    continue
-                
-                if i >= len(company['PRC']) or j >= len(company['PRC']):
+                if pd.to_datetime(dates[j]) > end_dt: # Framtida datum måste ligga innanför valt intervall
                     continue
 
                 prc_t_f = self._safe_float(company['PRC'][i])
@@ -151,34 +128,20 @@ class FactorInvestingModel():
                 if prc_t_f is None or prc_f_f is None:
                     continue
 
-                prc_t_f = abs(prc_t_f)
-                prc_f_f = abs(prc_f_f)
-
-                if prc_t_f == 0:
-                    continue
-
                 row = []
                 add = True
 
                 for param in self.parametres:
-                    if param not in company:
-                        add = False
-                        break
-
-                    if i >= len(company[param]):
-                        add = False
-                        break
-
                     v = self._safe_float(company[param][i]) # Hämtar värdet av varje parameter för det specifika företaget och datumet
                     if v is None:
+                        print(f'{key} has no {param} in {dates[i]}') 
                         add = False
                         break
-
                     row.append(v) # Om värdet finns läggs det till i raden
 
                 if add:
                     columns.append(row)
-                    y.append(prc_f_f / prc_t_f - 1.0) # TODO ska vi ha absolutbelopp på priset?
+                    y.append(prc_f_f / prc_t_f - 1.0)
 
                     # Sparar metadata för varje rad i X och y, kan användas för att analysera resultaten senare
                     meta.append({
@@ -290,12 +253,11 @@ class FactorInvestingModel():
             company (str): Företagets namn eller ticker-symbol
             date (str): Datum i formatet 'YYYY-MM-DD'
         """
-        
-        if company in self.total_dictionary:
+        if company in self.file:
             key = company
         else: 
             key = None
-            for k, comp in self.total_dictionary.items():
+            for k, comp in self.file.items():
                 if "TICKER" in comp and company in comp["TICKER"]:
                     key = k
                     break
@@ -303,38 +265,32 @@ class FactorInvestingModel():
                 raise ValueError(f"Company {company} not found in data.")
             
         # Hämtar bolagets data samt datum 
-        comp = self.total_dictionary[key]
-
-        if 'date' not in comp:
-            self.skip_stats["bad_date"][key] += 1
-            return None, None, None, None
-        
+        comp = self.file[key]
         dates = comp['date']
 
         try:
             input_date = pd.to_datetime(date)
         except Exception:
-            self.skip_stats["bad_date"][key] += 1
-            return None, None, None, None
+            raise ValueError(f"Could not interpret date '{date}'.")
         
         input_year = input_date.year
         input_month = input_date.month
 
         matched_index = None
         for idx, d in enumerate(dates):
-            d_parsed = pd.to_datetime(d, errors='coerce')
-            if pd.notna(d_parsed) and d_parsed.year == input_year and d_parsed.month == input_month:
+            d_parsed = pd.to_datetime(d)
+            if d_parsed.year == input_year and d_parsed.month == input_month:
                 matched_index = idx
                 break
- 
+
         if matched_index is None:
-            self.skip_stats["no_date"][key] += 1
-            return None, None, None, None
+            raise ValueError(f"No data found for company {company} in month {input_month} of year {input_year}.")
+        
         
         i = matched_index
 
         # Lägger till korrekta värden att jämföra med i tester
-        if 'PRC' not in comp or i+self.dt >= len(comp['PRC']):
+        if i+self.dt >= len(comp['PRC']):
             correct_return = None
             correct_price = None
         else:
@@ -345,31 +301,16 @@ class FactorInvestingModel():
                 correct_return = None
                 correct_price = None
             else:
-                prc_now = abs(prc_now)
-                prc_future = abs(prc_future)
-                if prc_now == 0:
-                    correct_return = None
-                    correct_price = None
-                else:
-                    correct_return = float(comp['PRC'][i+self.dt])/float(comp['PRC'][i])-1 # TODO absolutbelopp för pris?
-                    correct_price = float(comp['PRC'][i+self.dt])
+                correct_return = float(comp['PRC'][i+self.dt])/float(comp['PRC'][i])-1
+                correct_price = float(comp['PRC'][i+self.dt])
 
         row = []
         for param in self.parametres:
-            if param not in comp:
-                self.skip_stats["missing_param"][key] += 1
-                return None, None, correct_return, correct_price
-                        
-            if i >= len(comp[param]):
-                self.skip_stats["missing_param"][key] += 1
-                return None, None, correct_return, correct_price
-            
             v = self._safe_float(comp[param][i])
-        
+
             if v is None:
-                self.skip_stats["invalid_value"][key] += 1
-                return None, None, correct_return, correct_price
-            
+                raise ValueError(f"Parameter {param} is invalid for company {key} on date {date}")
+
             row.append(v)
         
         X_new = np.asarray([row], dtype=float)
@@ -377,7 +318,7 @@ class FactorInvestingModel():
         pred_return = float(self.model.predict(X_new)[0])
 
         prc_t = self._safe_float(comp['PRC'][i])
-        pred_price = None if prc_t is None else abs(prc_t) * (1 + pred_return)
+        pred_price = None if prc_t is None else prc_t * (1 + pred_return)
 
         return pred_return, pred_price, correct_return, correct_price
     
@@ -398,13 +339,3 @@ class FactorInvestingModel():
 
         pass 
         
-
-    def print_skip_summary(self):
-        print("\n=== SKIP SUMMARY ===")
-        for err, counts in self.skip_stats.items():
-            print(f"\n{err}:")
-            if not counts:
-                print("none")
-                continue
-            for company, n in sorted(counts.items(), key=lambda x: -x[1]):
-                print(f"{company}: {n} ggr")
