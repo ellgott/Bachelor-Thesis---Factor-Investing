@@ -34,12 +34,12 @@ model.run_full_pipeline(
 ```
 
 **8. Kör**
-```
+
 python run_oos.py
-```
+
 
 **9. Kolla MLflow**
 
 Efter körningen, starta MLflow-servern:
-```
+
 mlflow server --port 5000
