@@ -31,7 +31,7 @@ model.run_full_pipeline(
 #     n_short=10,
 #     log_mlflow=True
 # )
-```
+
 
 **8. Kör**
 
