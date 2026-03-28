@@ -7,6 +7,10 @@ from V1.Parametrar_enum import Factors, Macro, Sentiment
 
 model = ExpandingOOSModel()
 
+# Inkluderar Sentiment (VIX, VVIX, FG, VVIX_VIX).
+# Om de saknas i JSON-filen hoppas de över automatiskt.
+# Kör add_sentiment_to_merged.py först om du vill ha dem.
+
 model.run_full_pipeline(
     parameters=[p.value for p in Factors]
              + [p.value for p in Macro]
