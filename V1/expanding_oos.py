@@ -118,6 +118,54 @@ class ExpandingOOSModel(FactorInvestingModel):
         self._features = []
         self._reg_type = None
 
+    def chooseParametres(self, parameters, time_span, dt=3):
+        """
+        Överskuggar förälderns chooseParametres.
+        Filtrerar bort parametrar som inte finns i JSON-filen
+        och hanterar datum utan att förlita sig på resolve_month_date.
+        """
+        # Kolla vilka parametrar som faktiskt finns i JSON
+        sample_company = self.file[list(self.file.keys())[0]]
+        available = set(sample_company.keys())
+        valid_params = [p for p in parameters if p in available]
+        skipped = [p for p in parameters if p not in available]
+
+        if skipped:
+            print(f"OBS: Följande parametrar saknas i JSON och hoppas över: {skipped}")
+            print(f"     Kör add_sentiment_to_merged.py om du vill ha VIX/VVIX/FG")
+
+        self.parametres = valid_params
+        self.dt = dt
+
+        # Hitta bästa matchande datum (year+month) utan resolve_month_date
+        dates = sample_company['date']
+        parsed = pd.to_datetime(dates)
+
+        start_target = pd.to_datetime(time_span[0])
+        end_target = pd.to_datetime(time_span[1])
+
+        # Hitta första datum med rätt år+månad eller närmast efter
+        start_match = None
+        for d in parsed:
+            if d >= start_target.replace(day=1):
+                start_match = d
+                break
+        if start_match is None:
+            start_match = parsed[0]
+
+        # Hitta sista datum med rätt år+månad eller närmast före
+        end_match = None
+        for d in reversed(parsed):
+            if d <= end_target + pd.offsets.MonthEnd(0):
+                end_match = d
+                break
+        if end_match is None:
+            end_match = parsed[-1]
+
+        self.time_span = [str(start_match.date()), str(end_match.date())]
+        print(f"Parametrar: {len(valid_params)} (av {len(parameters)} valda)")
+        print(f"Tidsperiod: {self.time_span[0]} → {self.time_span[1]}")
+
     # ══════════════════════════════════════════════════════════
     # 1. FIXAD INDEX-HANTERING
     # ══════════════════════════════════════════════════════════
@@ -547,7 +595,7 @@ class ExpandingOOSModel(FactorInvestingModel):
             'Training parametres': str(self.parametres),
         }
         if self._features:
-            training_specs['N features (z+interactions)'] = str(len(self._features))
+            training_specs['N_features_z_and_interactions'] = str(len(self._features))
 
         mlflow.set_experiment(experiment_name)
 
