@@ -344,10 +344,17 @@ def build_panel(crsp_path, compustat_path,
                                   / df['_sales_lag12'].abs().replace(0, np.nan)).clip(-5, 5)
         df.drop(columns=['_sales_lag12'], inplace=True)
 
-    # Clip extreme values in ratio factors
-    for col in ['BM', 'EP', 'ROA', 'LEVERAGE', 'GP', 'OP', 'CFP', 'SOLIDITY']:
-        if col in df.columns:
-            df[col] = df[col].clip(-10, 10)
+    # Winsorize extreme values at 1st/99th percentile per month
+    # (more robust than fixed ±10 clip — adapts to the cross-section each month)
+    winsorize_cols = ['BM', 'EP', 'ROA', 'LEVERAGE', 'GP', 'OP', 'CFP', 'SOLIDITY',
+                      'ASSET_GROWTH', 'SALES_GROWTH_YOY', 'MOM12_1', 'MOM6_1',
+                      'REV1', 'VOL12', 'TURNOVER']
+    for col in winsorize_cols:
+        if col not in df.columns:
+            continue
+        lo = df.groupby('date')[col].transform(lambda x: x.quantile(0.01))
+        hi = df.groupby('date')[col].transform(lambda x: x.quantile(0.99))
+        df[col] = df[col].clip(lower=lo, upper=hi)
 
     # Forward return (prediction target)
     df['fwd_ret'] = df.groupby('stock_id')['ret'].shift(-1)
@@ -1117,3 +1124,75 @@ class ExpandingOOSModel(FactorInvestingModel):
         # 7. Factor analysis
         self.feature_importance(top_n=50)
         self.univariate_ic(top_n=50)
+
+    # ───────────────────────────────────────────────────────────
+    # COMPARE ALL REGRESSION TYPES
+    # ───────────────────────────────────────────────────────────
+
+    def compare_all(self, crsp_path, compustat_path,
+                    macro_path=None, vix_path=None, vvix_path=None, fg_path=None,
+                    dt=1, val_months=42, live_months=42, rebal_months=3,
+                    n_long=100, n_short=50,
+                    log_mlflow=False, experiment_name='V1 Evaluation'):
+        """
+        Run all four regression types and print a comparison table.
+
+        Data is loaded once and reused for all regressions to save time.
+
+        Returns:
+            pd.DataFrame with metrics per regression × period
+        """
+        print(f"{'='*60}")
+        print(f"  COMPARING ALL REGRESSIONS — S&P 500")
+        print(f"{'='*60}\n")
+
+        # Load data once
+        self.load_data(crsp_path, compustat_path, macro_path,
+                       vix_path, vvix_path, fg_path)
+        if dt != 1:
+            self.set_dt(dt)
+
+        # Save the panel so we can reuse it
+        saved_panel = self._panel.copy()
+
+        all_metrics = {}
+
+        for reg_type in ['ols', 'ridge', 'lasso', 'elasticnet']:
+            print(f"\n{'─'*60}")
+            print(f"  {reg_type.upper()}")
+            print(f"{'─'*60}")
+
+            # Reset state but reuse the same panel
+            self._panel = saved_panel.copy()
+            self._oos_results = None
+            self._portfolios = {}
+            self._train_stats = []
+            self._coef_history = []
+
+            self.run_oos(reg_type=reg_type, val_months=val_months,
+                         live_months=live_months, rebal_months=rebal_months)
+            self.build_portfolios(n_long=n_long, n_short=n_short,
+                                  rebal_months=rebal_months)
+
+            for period in ['val', 'live']:
+                m = self.compute_metrics(period)
+                if m:
+                    all_metrics[f"{reg_type}_{period}"] = m
+                    if log_mlflow:
+                        self.log_to_mlflow(experiment_name=experiment_name,
+                                           period=period)
+
+        # Print comparison table
+        if all_metrics:
+            comparison = pd.DataFrame(all_metrics).T
+            key_cols = [c for c in ['R2', 'Sharpe', 'Ann_Return', 'Max_Drawdown',
+                                     'Mean_IC', 'IC_IR', 'Hit_Rate']
+                        if c in comparison.columns]
+
+            print(f"\n{'='*70}")
+            print(f"  COMPARISON — ALL REGRESSIONS")
+            print(f"{'='*70}")
+            print(comparison[key_cols].round(4).to_string())
+            return comparison
+
+        return pd.DataFrame()
