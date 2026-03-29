@@ -48,7 +48,7 @@ def _fit_elasticnet(X, y):
 REGRESSION_DISPATCH = {'ols': _fit_ols, 'ridge': _fit_ridge, 'lasso': _fit_lasso, 'elasticnet': _fit_elasticnet}
 
 
-def build_panel_from_csv(crsp_path, compustat_path, macro_path=None, vix_path=None):
+def build_panel_from_csv(crsp_path, compustat_path, macro_path=None, vix_path=None, vvix_path=None, fg_path=None):
     """Build a complete panel DataFrame from raw CRSP + Compustat CSVs."""
     t0 = time.time()
 
@@ -135,15 +135,54 @@ def build_panel_from_csv(crsp_path, compustat_path, macro_path=None, vix_path=No
         df = df.merge(macro[["date"]+avail], on="date", how="left")
         print(f"  Macro merged: {avail}")
 
-    # ── 4. VIX (optional) ──
-    if vix_path:
-        import json
-        print("Reading VIX...")
-        with open(vix_path) as f: vix_raw = json.load(f)
-        vix = pd.DataFrame(vix_raw); vix["date"]=pd.to_datetime(vix["Date"]); vix["VIX"]=pd.to_numeric(vix["Close"],errors="coerce")
-        vix["ym"]=vix["date"].dt.to_period("M"); vix_m=vix.sort_values("date").groupby("ym").last().reset_index()
-        vix_m["date"]=vix_m["ym"].dt.to_timestamp("M"); df=df.merge(vix_m[["date","VIX"]],on="date",how="left")
-        print(f"  VIX merged: {df['VIX'].notna().sum():,} rows")
+    # ── 4. Sentiment data: VIX, VVIX, Fear & Greed (optional) ──
+    def _load_daily_sentiment(path, date_col, value_col, name):
+        """Load a daily sentiment CSV or JSON, return month-end values."""
+        if path is None: return None
+        print(f"Reading {name}...")
+        if str(path).endswith('.json'):
+            import json
+            with open(path) as f: raw = json.load(f)
+            d = pd.DataFrame(raw)
+        else:
+            d = pd.read_csv(path)
+        # Find the date column (try common names)
+        dcol = None
+        for candidate in [date_col, 'Date', 'date', 'Price']:
+            if candidate in d.columns:
+                dcol = candidate; break
+        if dcol is None: print(f"  {name}: no date column found, skipping"); return None
+        d["_date"] = pd.to_datetime(d[dcol], errors="coerce")
+        # Find the value column
+        vcol = None
+        for candidate in [value_col, 'Close', 'Adj Close', 'value']:
+            if candidate in d.columns:
+                vcol = candidate; break
+        if vcol is None: print(f"  {name}: no value column found, skipping"); return None
+        d["_val"] = pd.to_numeric(d[vcol], errors="coerce")
+        d = d.dropna(subset=["_date","_val"])
+        d["ym"] = d["_date"].dt.to_period("M")
+        monthly = d.sort_values("_date").groupby("ym").last().reset_index()
+        monthly["date"] = monthly["ym"].dt.to_timestamp("M")
+        monthly = monthly.rename(columns={"_val": name})
+        print(f"  {name}: {len(monthly)} monthly obs")
+        return monthly[["date", name]]
+
+    for path, dcol, vcol, name in [
+        (vix_path,  "Date",  "Close", "VIX"),
+        (vvix_path, "Price", "Close", "VVIX"),
+        (fg_path,   "date",  "value", "FG"),
+    ]:
+        result = _load_daily_sentiment(path, dcol, vcol, name)
+        if result is not None:
+            df = df.merge(result, on="date", how="left")
+            print(f"  {name} merged: {df[name].notna().sum():,} rows")
+
+    # VVIX/VIX ratio
+    if "VIX" in df.columns and "VVIX" in df.columns:
+        df["VVIX_VIX"] = df["VVIX"] / df["VIX"]
+        df.loc[df["VIX"] <= 0, "VVIX_VIX"] = np.nan
+        print(f"  VVIX_VIX ratio computed")
 
     # ── 5. Factor construction ──
     print("Computing factors...")
@@ -192,13 +231,13 @@ class ExpandingOOSModel(FactorInvestingModel):
         self._train_stats=[]; self._features=[]; self._reg_type=None; self._csv_mode=False
 
     # ── CSV MODE ──
-    def load_csv(self, crsp_path, compustat_path, macro_path=None, vix_path=None):
+    def load_csv(self, crsp_path, compustat_path, macro_path=None, vix_path=None, vvix_path=None, fg_path=None):
         self._csv_mode = True
-        self._panel = build_panel_from_csv(crsp_path, compustat_path, macro_path, vix_path)
+        self._panel = build_panel_from_csv(crsp_path, compustat_path, macro_path, vix_path, vvix_path, fg_path)
         all_f = ["BM","EP","CFP","ROA","OP","GP","LEVERAGE","SOLIDITY","LOG_MCAP","ASSET_GROWTH",
                  "SALES_GROWTH_YOY","MOM12_1","MOM6_1","REV1","VOL12","TURNOVER"]
         macro_f = ["inflation_yoy","rate_change","term_spread","credit_spread","ip_growth_yoy","unemployment_change"]
-        sent_f = ["VIX"]
+        sent_f = ["VIX", "VVIX", "FG", "VVIX_VIX"]
         self.parametres = [f for f in all_f+macro_f+sent_f if f in self._panel.columns]
         self.dt = 1
         print(f"\nCSV mode: {len(self.parametres)} factors, {self._panel['stock_id'].nunique()} stocks")
@@ -483,12 +522,13 @@ class ExpandingOOSModel(FactorInvestingModel):
         self._run_and_report(reg_type,val_months,live_months,rebal_months,n_long,n_short,log_mlflow,experiment_name)
 
     def run_csv_pipeline(self, crsp_path, compustat_path, macro_path=None, vix_path=None,
+                         vvix_path=None, fg_path=None,
                          dt=1, reg_type='elasticnet', val_months=42, live_months=42,
                          rebal_months=3, n_long=100, n_short=50,
                          log_mlflow=False, experiment_name="V1 Evaluation"):
         """CSV mode pipeline (S&P 500)."""
         print(f"{'='*60}\n  {reg_type.upper()} EXPANDING-WINDOW OOS (CSV — S&P 500)\n{'='*60}")
-        self.load_csv(crsp_path,compustat_path,macro_path,vix_path)
+        self.load_csv(crsp_path,compustat_path,macro_path,vix_path,vvix_path,fg_path)
         if dt!=1: self.set_dt(dt)
         self._run_and_report(reg_type,val_months,live_months,rebal_months,n_long,n_short,log_mlflow,experiment_name)
 
@@ -508,13 +548,13 @@ class ExpandingOOSModel(FactorInvestingModel):
 
     def compare_all_regressions(self, parameters=None, time_span=None, dt=1, val_months=42, live_months=42,
                                  rebal_months=3, n_long=20, n_short=10, log_mlflow=False, experiment_name="V1 Evaluation",
-                                 crsp_path=None, compustat_path=None, macro_path=None, vix_path=None):
+                                 crsp_path=None, compustat_path=None, macro_path=None, vix_path=None, vvix_path=None, fg_path=None):
         all_m = {}
         for rt in ['ols','ridge','lasso','elasticnet']:
             print(f"\n{'X'*60}\n  {rt.upper()}\n{'X'*60}\n")
             mdl = ExpandingOOSModel()
             if crsp_path and compustat_path:
-                mdl.load_csv(crsp_path,compustat_path,macro_path,vix_path)
+                mdl.load_csv(crsp_path,compustat_path,macro_path,vix_path,vvix_path,fg_path)
                 if dt!=1: mdl.set_dt(dt)
             else:
                 if parameters is None: parameters=[p.value for p in Factors]
