@@ -355,7 +355,7 @@ class ExpandingOOSModel(FactorInvestingModel):
         print(f"VALIDATION: -> {pd.Timestamp(ve):%Y-%m}  ({li-vi} months)")
         print(f"LIVE:       -> {pd.Timestamp(months[-1]):%Y-%m}  ({nt-li} months)\n{'='*60}")
 
-        results = {'val':[],'live':[]}; self._train_stats = []
+        results = {'val':[],'live':[]}; self._train_stats = []; self._coef_history = []
         print(f"\n-- VALIDATION ({reg_type.upper()}) --")
         results['val'] = self._pred(df,features,[m for m in months if te<m<=ve],rebal_months,fit_fn,"val")
         print(f"\n-- LIVE ({reg_type.upper()}) --")
@@ -366,7 +366,7 @@ class ExpandingOOSModel(FactorInvestingModel):
             if results[p]:
                 compiled[p]=pd.concat(results[p],ignore_index=True)
                 print(f"{p.upper()}: {len(compiled[p]):,} predictions, {compiled[p]['date'].nunique()} months")
-        self._oos_results=compiled; self._features=features; return compiled
+        self._oos_results=compiled; self._features=features; self._oos_df=df; return compiled
 
     def _pred(self, df, features, pred_months, rebal_months, fit_fn, label):
         results=[]; cp=None; t0=time.time()
@@ -380,6 +380,10 @@ class ExpandingOOSModel(FactorInvestingModel):
                     sr=np.sum((yt-yh)**2); st_=np.sum((yt-yt.mean())**2); r2=1-sr/st_ if st_>0 else np.nan
                     stat={'date':T,'period':label,'R2':r2,'n_train':len(tr),'n_features':len(features)}
                     stat.update(info); self._train_stats.append(stat)
+                    coef_rec = {'date': T, 'period': label}
+                    for fname, cval in zip(features, params[1:]):
+                        coef_rec[fname] = cval
+                    self._coef_history.append(coef_rec)
                     if i%6==0:
                         nz=info.get('n_nonzero',len(features)); ex=""
                         if 'alpha' in info: ex+=f", a={info['alpha']:.4e}"
@@ -438,6 +442,188 @@ class ExpandingOOSModel(FactorInvestingModel):
             m['IC_IR']=float(np.mean(ics)/np.std(ics)) if np.std(ics)>0 else 0.
             m['Pct_Positive_IC']=float(np.mean(np.array(ics)>0)); m['IC_Months']=float(len(ics))
         m['Mean over/undershoot']=float(np.mean(ac-pr)); return m
+
+    # ── FACTOR ANALYSIS ──
+
+    def feature_importance(self, top_n=15):
+        """
+        Analyserar vilka faktorer som har starkast prediktiv kraft baserat på
+        regressionskoefficienterna över tid.
+
+        Visar:
+          - Genomsnittlig |koefficient| per faktor (rankad)
+          - Hur ofta faktorn överlevde (koeff != 0) i % av alla refits
+          - Koefficient-tidsserie för topp-faktorerna
+
+        Returns:
+            DataFrame med faktor-rankings
+        """
+        if not self._coef_history:
+            print("Ingen koefficient-historik. Kör run_expanding_oos() först.")
+            return pd.DataFrame()
+
+        coef_df = pd.DataFrame(self._coef_history)
+        feature_cols = [c for c in coef_df.columns if c not in ['date', 'period']]
+
+        # Beräkna rankings
+        records = []
+        for f in feature_cols:
+            vals = coef_df[f].values
+            records.append({
+                'factor': f.replace('z_', ''),
+                'mean_abs_coef': np.mean(np.abs(vals)),
+                'mean_coef': np.mean(vals),
+                'std_coef': np.std(vals),
+                'survival_rate': np.mean(vals != 0) * 100,
+                'sign_consistency': np.abs(np.mean(np.sign(vals[vals != 0]))) * 100 if np.any(vals != 0) else 0,
+            })
+
+        ranking = pd.DataFrame(records).sort_values('mean_abs_coef', ascending=False)
+        ranking = ranking.reset_index(drop=True)
+        ranking.index = ranking.index + 1
+        ranking.index.name = 'rank'
+
+        print(f"\n{'='*70}")
+        print(f"  FEATURE IMPORTANCE — {(self._reg_type or '').upper()}")
+        print(f"  (baserat på {len(coef_df)} refits)")
+        print(f"{'='*70}")
+        print(f"{'Factor':<28s} {'|Coef|':>8s} {'Survival':>10s} {'Sign%':>7s} {'Mean':>9s}")
+        print(f"{'-'*70}")
+        for _, row in ranking.head(top_n).iterrows():
+            print(f"  {row['factor']:<26s} {row['mean_abs_coef']:>8.5f} {row['survival_rate']:>9.0f}% {row['sign_consistency']:>6.0f}% {row['mean_coef']:>+9.5f}")
+
+        # Plot: koefficienter över tid för topp-faktorer
+        top_factors = ranking.head(min(top_n, 8))['factor'].values
+        top_cols = []
+        for f in top_factors:
+            for c in feature_cols:
+                if c.replace('z_', '') == f:
+                    top_cols.append(c)
+                    break
+
+        if top_cols:
+            fig, ax = plt.subplots(figsize=(14, 6))
+            for col in top_cols:
+                label = col.replace('z_', '')
+                ax.plot(coef_df['date'], coef_df[col], label=label, lw=1.2, alpha=0.8)
+            ax.axhline(0, color='black', lw=0.5)
+            ax.set_title(f'{(self._reg_type or "").upper()} — Koefficienter över tid (topp {len(top_cols)} faktorer)', fontsize=13)
+            ax.set_ylabel('Koefficient')
+            ax.legend(fontsize=8, ncol=2, loc='best')
+            ax.grid(alpha=0.3)
+            fig.tight_layout()
+            plt.show()
+
+            # Plot: survival rate bar chart
+            fig, ax = plt.subplots(figsize=(12, 5))
+            plot_data = ranking.head(top_n)
+            colors = ['#1d9e75' if s > 50 else '#d85a30' if s > 0 else '#888780'
+                       for s in plot_data['survival_rate']]
+            ax.barh(range(len(plot_data)), plot_data['mean_abs_coef'].values, color=colors, alpha=0.8)
+            ax.set_yticks(range(len(plot_data)))
+            ax.set_yticklabels(plot_data['factor'].values, fontsize=9)
+            ax.invert_yaxis()
+            ax.set_xlabel('Genomsnittlig |koefficient|')
+            ax.set_title(f'{(self._reg_type or "").upper()} — Feature importance (grön = >50% survival)', fontsize=13)
+            ax.grid(alpha=0.3, axis='x')
+            fig.tight_layout()
+            plt.show()
+
+        return ranking
+
+    def univariate_ic(self, top_n=15):
+        """
+        Beräknar univariat IC (korrelation faktor → framtida avkastning) per månad
+        för varje faktor, helt oberoende av regressionsmodellen.
+
+        Visar vilka faktorer som har rå prediktiv kraft innan modellen blandas in.
+
+        Returns:
+            DataFrame med mean IC, IC std, IC IR per faktor
+        """
+        if not hasattr(self, '_oos_df') or self._oos_df is None:
+            print("Ingen OOS-data. Kör run_expanding_oos() först.")
+            return pd.DataFrame()
+
+        df = self._oos_df.copy()
+        features = self._features
+        if not features:
+            print("Inga features.")
+            return pd.DataFrame()
+
+        print(f"\n{'='*70}")
+        print(f"  UNIVARIAT IC PER FAKTOR")
+        print(f"{'='*70}")
+
+        records = []
+        for f in features:
+            if f not in df.columns:
+                continue
+            monthly_ics = []
+            for _, g in df.dropna(subset=[f, 'fwd_ret']).groupby('date'):
+                if len(g) < 10:
+                    continue
+                ic = g[f].corr(g['fwd_ret'])
+                if np.isfinite(ic):
+                    monthly_ics.append(ic)
+
+            if not monthly_ics:
+                continue
+
+            mean_ic = np.mean(monthly_ics)
+            std_ic = np.std(monthly_ics)
+            records.append({
+                'factor': f.replace('z_', ''),
+                'mean_IC': mean_ic,
+                'IC_std': std_ic,
+                'IC_IR': mean_ic / std_ic if std_ic > 0 else 0,
+                'pct_positive': np.mean(np.array(monthly_ics) > 0) * 100,
+                'n_months': len(monthly_ics),
+            })
+
+        if not records:
+            print("Inga giltiga IC-beräkningar.")
+            return pd.DataFrame()
+
+        ic_df = pd.DataFrame(records).sort_values('IC_IR', ascending=False).reset_index(drop=True)
+        ic_df.index = ic_df.index + 1
+        ic_df.index.name = 'rank'
+
+        print(f"{'Factor':<28s} {'Mean IC':>9s} {'IC Std':>8s} {'IC IR':>7s} {'Pos%':>6s} {'Months':>7s}")
+        print(f"{'-'*70}")
+        for _, row in ic_df.head(top_n).iterrows():
+            print(f"  {row['factor']:<26s} {row['mean_IC']:>+9.4f} {row['IC_std']:>8.4f} {row['IC_IR']:>+7.3f} {row['pct_positive']:>5.0f}% {row['n_months']:>6.0f}")
+
+        # Plot: IC bar chart
+        plot_data = ic_df.head(top_n)
+        fig, axes = plt.subplots(1, 2, figsize=(16, 6))
+
+        # Mean IC
+        colors = ['#1d9e75' if v > 0 else '#d85a30' for v in plot_data['mean_IC']]
+        axes[0].barh(range(len(plot_data)), plot_data['mean_IC'].values, color=colors, alpha=0.8)
+        axes[0].set_yticks(range(len(plot_data)))
+        axes[0].set_yticklabels(plot_data['factor'].values, fontsize=9)
+        axes[0].invert_yaxis()
+        axes[0].axvline(0, color='black', lw=0.5)
+        axes[0].set_xlabel('Mean IC')
+        axes[0].set_title('Univariat IC per faktor (grön = positiv)', fontsize=12)
+        axes[0].grid(alpha=0.3, axis='x')
+
+        # IC IR
+        colors2 = ['#1d9e75' if v > 0 else '#d85a30' for v in plot_data['IC_IR']]
+        axes[1].barh(range(len(plot_data)), plot_data['IC_IR'].values, color=colors2, alpha=0.8)
+        axes[1].set_yticks(range(len(plot_data)))
+        axes[1].set_yticklabels(plot_data['factor'].values, fontsize=9)
+        axes[1].invert_yaxis()
+        axes[1].axvline(0, color='black', lw=0.5)
+        axes[1].set_xlabel('IC IR (mean IC / std IC)')
+        axes[1].set_title('IC Information Ratio per faktor', fontsize=12)
+        axes[1].grid(alpha=0.3, axis='x')
+
+        fig.tight_layout()
+        plt.show()
+
+        return ic_df
 
     # ── MLFLOW ──
     def log_to_mlflow(self, experiment_name="V1 Evaluation", run_name=None, period='live', extra_tags=None):
@@ -545,6 +731,8 @@ class ExpandingOOSModel(FactorInvestingModel):
             for period in ['val','live']:
                 if period in self._oos_results: self.log_to_mlflow(experiment_name=experiment_name,period=period)
         self.plot_cumulative(); self.plot_monthly_ic(); self.plot_diagnostics()
+        self.feature_importance()
+        self.univariate_ic()
 
     def compare_all_regressions(self, parameters=None, time_span=None, dt=1, val_months=42, live_months=42,
                                  rebal_months=3, n_long=20, n_short=10, log_mlflow=False, experiment_name="V1 Evaluation",
