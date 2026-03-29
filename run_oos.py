@@ -6,15 +6,14 @@ from V1.expanding_oos import ExpandingOOSModel
 
 model = ExpandingOOSModel()
 
-model.run_pipeline(
+comparison = model.compare_all(
     crsp_path="Data/crspv1.csv",
     compustat_path="Data/compustatv1.csv",
-    macro_path="Data/macro_features.csv",       # None if missing
-    vix_path="Data/vix.csv",                    # None if missing
-    vvix_path="Data/vvix.csv",                  # None if missing
-    fg_path="Data/fear-greed-index.csv",        # None if missing
-    dt=1,                                        # months ahead
-    reg_type='elasticnet',                       # ols / ridge / lasso / elasticnet
+    macro_path="Data/macro_features.csv",
+    vix_path="Data/vix.csv",
+    vvix_path="Data/vvix.csv",
+    fg_path="Data/fear-greed-index.csv",
+    dt=3,
     val_months=42,
     live_months=42,
     rebal_months=1,
