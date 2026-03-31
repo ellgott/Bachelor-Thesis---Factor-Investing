@@ -8,11 +8,10 @@ from Tests.ValidationV1_sc import *
 from V1.test_v1_class import FactorInvestingModel
 
 parametres = [ # Välj paramterar
-    Alla_parametrar.unemployment_change.value,
-    Alla_parametrar.inflation_yoy.value,
-    Alla_parametrar.ASSET_GROWTH.value,
-    Alla_parametrar.BID.value,
-    Alla_parametrar.LEVERAGE.value
+    Alla_parametrar.mkvaltq.value,
+    Alla_parametrar.PRC.value,
+    Alla_parametrar.RET.value,
+    Alla_parametrar.VOLATILITET.value
 ]
                   
 reg = regressionType.OLS # Välj regressionsmetod
@@ -26,7 +25,7 @@ test_span = ['2021-01', '2024-01']
 
 # Träna modellen
 Model = FactorInvestingModel()
-Model.chooseParametres(parametres, train_span, dt)
+Model.chooseParameters(parametres, train_span, dt)
 Model.buildFloatMatrice() 
 reg.run(Model)
 
