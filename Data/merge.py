@@ -59,7 +59,4 @@ print(df_merged.shape)
 
 
 # Sparar som dataframe
-#df_merged.to_parquet("merged_df.parquet", engine="pyarrow", compression="snappy")
-
-
-
+df_merged.to_parquet("merged_df.parquet", engine="pyarrow", compression="snappy")

@@ -337,17 +337,10 @@ if __name__ == "__main__":
     # 2) Lägg till nya variabler i merged_dic
     merged_dic = mergeWithVariables(merged_dic)
 
-    # 3) Z-standardisera kontinuerliga features tvärsnittsvis per månad
-    features_to_zscore = [
-        "BM", "LOG_MCAP", "ROA", "ROE", "OP", "GP",
-        "ASSET_GROWTH", "SALES_GROWTH_YOY", "SOLIDITY", "LEVERAGE",
-        "MOM12_1", "MOM6_1", "REV1", "VOL12", "TURNOVER", "EP", "CFP",
-        "inflation_yoy", "rate_change", "term_spread", "credit_spread",
-        "ip_growth_yoy", "unemployment_change",
-    ]
-    merged_dic = z_standardize_cross_sectional(merged_dic, features_to_zscore)
 
-    # 4) Spara uppdaterad dictionary till fil
+    merged_dic = z_standardize_vb(merged_dic, features)
+
+    # 3) Spara uppdaterad dictionary till fil
     # with open(DATA_DIR / "merged_dic_with_variables.js", "w", encoding="utf-8") as f:
     #     json.dump(merged_dic, f, ensure_ascii=False, indent=2)
 
