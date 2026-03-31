@@ -109,8 +109,4 @@ def mergeDatasets(CRSP_file):
     return merged_dic
 
 
-if __name__ == "__main__":
-    merged_dic = mergeDatasets("CRSP_1.js")
-    print(merged_dic.keys())
-    print(len(merged_dic))
 
