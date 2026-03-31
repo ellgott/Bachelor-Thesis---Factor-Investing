@@ -1,93 +1,65 @@
 from pathlib import Path
-import json
+import pandas as pd
 
 # Hämta data ur mappen Data/ och sätter home-directory till föregående mapp
 
 BASE_DIR = Path(__file__).resolve().parent.parent 
-json_crisp = BASE_DIR / "Data" / "CRSP_1.js"
-json_compustat = BASE_DIR / "Data" / "compustat.js"
 
-# Hämta dictionaries i json-filerna
-with open(json_crisp, "r", encoding="utf-8") as f:
-    crsp_dic = json.load(f)
-with open(json_compustat, "r", encoding="utf-8") as f:
-    compustat_dic = json.load(f)
-m = 0
+compustat_file = BASE_DIR / "Data" / "Dataframes" / "compustat_matrix.parquet"
+crsp_file = BASE_DIR / "Data" / "Dataframes" / "crsp_matrix.parquet"
 
-# Nedan parar jag ihop värdena från compustat med crsp i en ny dictionary
+df_compustat = pd.read_parquet(compustat_file)
+df_crsp = pd.read_parquet(crsp_file)
 
-for c in crsp_dic:
-    crsp = crsp_dic[c]
-
-    for g in compustat_dic:
-        comp = compustat_dic[g]
-
-        if crsp['CUSIP'][0] == comp['cusip'][0][:-1]:
-            #print('match')
-            new_keys = comp.keys()
-
-            valid_indexes = []
-            n = 0
-            j = 'NaN'
-
-            for i, d in enumerate(crsp['date']):
-
-                n +=1
-
-                if d in comp['datadate']:
-                    j = comp['datadate'].index(d)
-                    # Upprepa mätvärdena tre gånger
-                    valid_indexes.append(j)
-                    n = 0
-                
-                else:
-                    if n<=2:
-                        valid_indexes.append(j)
-
-                    if n > 2:
-                        valid_indexes.append('NaN')
-
-            if m == 0:
-
-                m+=1
-
-            for nk in new_keys:
-                crsp[nk] = [comp[nk][j] if j!='NaN' else 'NaN' for j in valid_indexes]
-
-    crsp_dic[c] = crsp
-
-combined_dictionary = crsp_dic
-
-# Info: combined_dictionary innehåller PERMNO:s som "huvudnycklar"
-# Med kommando combined_dictionary['företagsnummer'].keys() får ni ut alla parametrar som varje företag har information om
-# OBS - det finns 'NaN's, det vill säga datapunkter som saknar registrerade värden
-# Alla matchande index är från samma datum, det vill säga combined_dictionary['företagsnummer']['parameter_1][i] och combined_dictionary['företagsnummer']['parameter_2][i] är från samma datum
-
-# Exempel:
-# MÄTVÄRDEN SOM ÄR LOGGADE:
-print(combined_dictionary["60628"].keys())
-
-# Mätvärde oibdpq, datumet det är hämtat från
-print(f'Mätpunkt: {combined_dictionary["60628"]['oibdpq'][3]}')
-print(f'Datum för mätpunkt: {combined_dictionary["60628"]['date'][3]}')
-
-# Printa 3 företag som exempel
-for permno in list(combined_dictionary.keys())[:3]:
-    print(f"\nFöretag {permno}:")
-    data = combined_dictionary[permno]
-    for key, vals in data.items():
-        if isinstance(vals, list) and len(vals) > 5:
-            print(f"  {key}: {vals[:5]}...")  # Första 5 värden
-        else:
-            print(f"  {key}: {vals}")
+# Lagga compustat-data
 
 
+df_compustat["datadate"] = pd.to_datetime(df_compustat["datadate"])
+
+# Gör om till "YYYY-MM"
+df_compustat["datadate"] = df_compustat["datadate"].dt.to_period("M")
+
+df_compustat["datadate"] = df_compustat["datadate"] + 3 # Förskjuter med tre månader
+
+# Upprepa för tomma månader
+df_expanded = df_compustat.loc[df_compustat.index.repeat(3)].copy()
+df_expanded["offset"] = df_expanded.groupby(level=0).cumcount()
+
+df_expanded["datadate"] = df_expanded["datadate"] + df_expanded["offset"] # Lägg till månader
+
+df_compustat = df_expanded.drop(columns="offset") # Ta bort hjälpkolumn
 
 
-            
-                
-                    
-                    
+# Ändra crsp-date till datumobjekt, enbart månader
+df_crsp["date"] = pd.to_datetime(df_crsp["date"])
+df_crsp["date"] = df_crsp["date"].dt.to_period('M')
+
+
+# Matcha på cusip och NCUSIP
+
+df_compustat['cusip'] = df_compustat['cusip'].str[:-1]
+df_crsp['CUSIP'] = df_crsp['CUSIP'].str[::]
+
+df_merged = df_crsp.merge(
+    df_compustat,
+    left_on=["date", "NCUSIP"],
+    right_on=["datadate", "cusip"],
+    how="inner"
+)
+
+
+print(df_compustat.head())
+print(df_compustat.shape)
+
+print(df_crsp.head())
+print(df_crsp.shape)
+
+print(df_merged.head())
+print(df_merged.shape)
+
+
+# Sparar som dataframe
+#df_merged.to_parquet("merged_df.parquet", engine="pyarrow", compression="snappy")
 
 
 
