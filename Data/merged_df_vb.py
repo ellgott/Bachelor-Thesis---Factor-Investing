@@ -16,7 +16,7 @@ def mergeWithVariables(merged_df):
     '''Skapar nya variabler med hjälp av mergeade dictionaries och makrodata'''
 
     # hämta makrodata
-    macro = pd.read_csv(DATA_DIR / "macro_features.csv", parse_dates=["observation_date"])
+    macro = pd.read_csv(DATA_DIR / "z_macro_features.csv", parse_dates=["observation_date"])
     macro['year_month'] = macro['observation_date'].dt.to_period('M')
     
     new_features = {}
@@ -72,6 +72,12 @@ def mergeWithVariables(merged_df):
         credit_spread = np.full(n, np.nan)
         ip_growth_yoy = np.full(n, np.nan)
         unemployment_change = np.full(n, np.nan)
+        z_inflation_yoy = np.full(n, np.nan)
+        z_rate_change = np.full(n, np.nan)
+        z_term_spread = np.full(n, np.nan)
+        z_credit_spread = np.full(n, np.nan)
+        z_ip_growth_yoy = np.full(n, np.nan)
+        z_unemployment_change = np.full(n, np.nan)
 
 
         #Hjälpvariabler: pris och volym
@@ -236,6 +242,13 @@ def mergeWithVariables(merged_df):
                 credit_spread[i] = row['credit_spread'].values[0]
                 ip_growth_yoy[i] = row['ip_growth_yoy'].values[0]
                 unemployment_change[i] = row['unemployment_change'].values[0]
+                z_inflation_yoy[i] = row['z_inflation_yoy'].values[0]
+                z_rate_change[i] = row['z_rate_change'].values[0]
+                z_term_spread[i] = row['z_term_spread'].values[0]
+                z_credit_spread[i] = row['z_credit_spread'].values[0]
+                z_ip_growth_yoy[i] = row['z_ip_growth_yoy'].values[0]
+                z_unemployment_change[i] = row['z_unemployment_change'].values[0]
+
 
         data['inflation_yoy'] = inflation_yoy.tolist()
         data['rate_change'] = rate_change.tolist()
@@ -243,6 +256,14 @@ def mergeWithVariables(merged_df):
         data['credit_spread'] = credit_spread.tolist()
         data['ip_growth_yoy'] = ip_growth_yoy.tolist()
         data['unemployment_change'] = unemployment_change.tolist()
+        data['z_inflation_yoy'] = z_inflation_yoy.tolist()
+        data['z_rate_change'] = z_rate_change.tolist()
+        data['z_term_spread'] = z_term_spread.tolist()
+        data['z_credit_spread'] = z_credit_spread.tolist()
+        data['z_ip_growth_yoy'] = z_ip_growth_yoy.tolist()
+        data['z_unemployment_change'] = z_unemployment_change.tolist()
+        
+
 
         # SIC2 = tvåsiffrig branschkod
         SIC2 = np.array([tryFloat(str(x)[:2]) if x not in ['NaN', None] else np.nan for x in pad_list(data.get('SICCD'), n)])
@@ -255,8 +276,10 @@ def mergeWithVariables(merged_df):
             'REV1': REV1, 'VOL12': VOL12, 'TURNOVER': TURNOVER, 'EP': EP, 'CFP': CFP,
             'inflation_yoy': inflation_yoy, 'rate_change': rate_change, 'term_spread': term_spread,
             'credit_spread': credit_spread, 'ip_growth_yoy': ip_growth_yoy, 'unemployment_change': unemployment_change,
+            'z_inflation_yoy': z_inflation_yoy, 'z_rate_change': z_rate_change, 'z_term_spread': z_term_spread,
+            'z_credit_spread': z_credit_spread, 'z_ip_growth_yoy': z_ip_growth_yoy, 'z_unemployment_change': z_unemployment_change,
             'EXCHCD': np.array([safe_float(x) for x in pad_list(data.get('EXCHCD'), n)]),
-            'SIC2': np.array([tryFloat(str(x)[:2]) if x not in ['NaN', None] else np.nan for x in pad_list(data.get('SICCD'), n)]),
+            'SIC2': SIC2    
         }
 
         for col, values in new_features[permno].items():
@@ -268,6 +291,11 @@ def mergeWithVariables(merged_df):
 merged_df = mergeWithVariables(merged_df)
 merged_df.to_parquet(output_path, index=False)
 
-# print(merged_df.head())
-# print(merged_df.shape)
-# print(merged_df.columns)
+print(merged_df.head(20))
+print(merged_df.shape)
+print(merged_df.columns)
+
+df5 = pd.read_parquet("Data/Dataframes/merged_df_with_variables.parquet")
+rows_5 = df5.loc[df5["PERMNO"].astype(str).str.strip() == "10104", ["date", "rate_change"]]
+print(rows_5.to_string(index=False))      
+
