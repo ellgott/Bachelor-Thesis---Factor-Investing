@@ -51,7 +51,7 @@ if __name__ == "__main__":
         # print(df_z.columns)
         # print(f"Saved: {output_path}")
 
-# df3 = pd.read_parquet("Data/Dataframes/merged_df_with_z_variables.parquet")
+# df3 = pd.read_parquet("Data/Dataframes/merged_df_with_z_vb_v1.parquet")
 # rows_3 = df3.loc[df3["PERMNO"].astype(str).str.strip() == "10104", ["date", "BM"]]
 # print(rows_3.to_string(index=False))          
 
