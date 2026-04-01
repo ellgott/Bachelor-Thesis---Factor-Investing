@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet
 import warnings
-#Test
+
 warnings.filterwarnings("ignore")
 
 class FactorInvestingModel():
@@ -11,7 +11,7 @@ class FactorInvestingModel():
     def __init__(self):
 
         
-        file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df.parquet"
+        file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb_v2.parquet"
 
         self.df = pd.read_parquet(file).copy() # Kopierar df för att inte ändra originalet
 
@@ -28,7 +28,7 @@ class FactorInvestingModel():
         # Sortera datum
         self.df = self.df.sort_values(by=[self.id_col, self.date_col]).reset_index(drop=True)
         
-        self.parameters = ['EXCHCD','SICCD','NCUSIP','TICKER'] # Dessa sätts som standard om ingenting annat anges
+        self.parameters = ['ROA', 'VOL'] # Dessa sätts som standard om ingenting annat anges
         self.time_span = ['2017-01-31', '2023-02-28'] 
         self.dt = 3
 
@@ -39,10 +39,10 @@ class FactorInvestingModel():
         self.parameters = parameters # Välj paramterar
         self.dt = dt
 
-        start_date = pd.to_datetime(time_span[0])
-        end_date = pd.to_datetime(time_span[1])
+        start = pd.to_datetime(time_span[0])
+        end = pd.to_datetime(time_span[1])
 
-        self.time_span = [start_date.strftime("%Y-%m"), end_date.strftime("%Y-%m")]
+        self.time_span = [(start.year, start.month), (end.year, end.month)] # Välj tidsspann
     
     def _convertToFloat(self,d):
         try:
@@ -95,15 +95,14 @@ class FactorInvestingModel():
         y = []
         meta = [] # Metadata som sparas för varje rad i X och y, kan användas för att analysera resultaten senare
 
-        start_dt = pd.to_datetime(self.time_span[0])
-        end_dt = pd.to_datetime(self.time_span[1])
+        (start_year, start_month), (end_year, end_month) = self.time_span
 
         for key, company in self.df.groupby(self.id_col): 
             company = company.sort_values(by=self.date_col).reset_index(drop=True) # Sorterar datan för företaget efter datum
             dates = company[self.date_col]
 
             # Bygger en lista med alla index i där datumet ligger inom det valda tidsspannet
-            valid_idx = [i for i, d in enumerate(dates) if start_dt <= d <= end_dt] 
+            valid_idx = [i for i, d in enumerate(dates) if ((d.year > start_year) or (d.year == start_year and d.month >= start_month)) and ((d.year < end_year) or (d.year == end_year and d.month <= end_month))] 
 
             # Hoppar över bolag som inte har några giltiga datum i det valda tidsspannet
             if len(valid_idx) == 0:
@@ -113,10 +112,12 @@ class FactorInvestingModel():
             for i in valid_idx:
                 j = i + self.dt
 
-                if j >= len(dates): # Dubbelkollar så att vi inte går utanför listan när vi kollar dt månader framåt
+                if j >= len(company):
                     continue
 
-                if company.iloc[j][self.date_col] > end_dt: # Dubbelkollar så att dt månader framåt inte är utanför det valda tidsspannet
+                future_date = company.iloc[j][self.date_col]
+
+                if ((future_date.year > end_year) or (future_date.year == end_year and future_date.month > end_month)):
                     continue
 
                 prc_t_f = self._safe_float(company.iloc[i]['PRC'])
@@ -133,6 +134,7 @@ class FactorInvestingModel():
                         print(f'{key} has no {param}') 
                         add = False
                         break
+
                     v = self._safe_float(company.iloc[i][param])
 
                     if v is None:
@@ -271,14 +273,14 @@ class FactorInvestingModel():
             if "TICKER" not in self.df.columns:
                 raise ValueError("No TICKER column found in data")
             
-            ticker_mask = {self.df["TICKER"].astype(str).str.upper().eq(str(company).upper())}
+            ticker_mask = self.df["TICKER"].astype(str).str.upper().eq(str(company).upper())
             comp_df = self.df[ticker_mask].copy()
         if comp_df.empty:
             raise ValueError(f"Company {company} not found in data.")
         
         comp_df = comp_df.sort_values(self.date_col).reset_index(drop=True)
 
-        month_mask = {(comp_df[self.date_col].dt.year == input_date.year) & (comp_df[self.date_col].dt.month == input_date.month)}
+        month_mask = (comp_df[self.date_col].dt.year == input_date.year) & (comp_df[self.date_col].dt.month == input_date.month)
         
         matched_rows = comp_df[month_mask]
 
@@ -309,7 +311,7 @@ class FactorInvestingModel():
             v = self._safe_float(comp_df.iloc[i][param])
 
             if v is None:
-                raise ValueError(f"Parameter {param} is invalid for company {key} on date {date}")
+                raise ValueError(f"Parameter {param} is invalid for company {company} on date {date}")
 
             row.append(v)
         
