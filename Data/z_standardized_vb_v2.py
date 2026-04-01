@@ -51,10 +51,10 @@ if __name__ == "__main__":
         # print(f"Saved: {output_path}")
 
 
-# df1 = pd.read_parquet("Data/Dataframes/merged_df_with_z_variables.parquet")
-# rows_1 = df1.loc[df1["PERMNO"].astype(str).str.strip() == "10104", ["date", "BM"]]
-# print(rows_1.to_string(index=False))
+df1 = pd.read_parquet("Data/Dataframes/merged_df_with_z_vb_v2.parquet")
+rows_1 = df1.loc[df1["PERMNO"].astype(str).str.strip() == "10104", ["date", "BM"]]
+print(rows_1.to_string(index=False))
 
-# df2 = pd.read_parquet("Data/Dataframes/merged_df_with_variables.parquet")
-# rows_2 = df2.loc[df2["PERMNO"].astype(str).str.strip() == "10104", ["date", "BM"]]
-# print(rows_2.to_string(index=False))
+df2 = pd.read_parquet("Data/Dataframes/merged_df_with_variables.parquet")
+rows_2 = df2.loc[df2["PERMNO"].astype(str).str.strip() == "10104", ["date", "BM"]]
+print(rows_2.to_string(index=False))
