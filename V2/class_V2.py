@@ -10,18 +10,30 @@ class FactorInvestingModel():
 
     def __init__(self):
 
-        
+        print("CLASS FILE:", __file__)
+
         file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb_v2.parquet"
 
         self.df = pd.read_parquet(file).copy() # Kopierar df för att inte ändra originalet
+
+        print("Loaded raw shape:", self.df.shape)
+        print(self.df.head())
 
         # Viktig data
         self.id_col = "PERMNO"
         self.date_col = "date"
 
         # Rätt datumformat
-        self.df[self.date_col] = pd.to_datetime(self.df[self.date_col], errors='coerce')
+        self.df[self.date_col] = pd.to_datetime(
+        self.df[self.date_col].astype(str).str.strip(),
+        format="%Y-%m",
+        errors="coerce"
+        )
 
+        print("After datetime conversion:")
+        print(self.df[self.date_col].head())
+        print("NaT in date:", self.df[self.date_col].isna().sum())
+        
         # Tar bort rader utan id eller datum
         self.df = self.df.dropna(subset=[self.id_col, self.date_col])
 
@@ -99,6 +111,18 @@ class FactorInvestingModel():
 
         print("Parameters:", self.parameters)
 
+        print("time_span:", self.time_span)
+        print("Global min date:", self.df[self.date_col].min())
+        print("Global max date:", self.df[self.date_col].max())
+        print("Number of rows:", len(self.df))
+        print("Number of companies:", self.df[self.id_col].nunique())
+
+        total_candidates = 0
+        skipped_no_future = 0
+        skipped_future_outside_span = 0
+        skipped_bad_price = 0
+        skipped_missing_param = 0
+        kept_rows = 0
 
         for key, company in self.df.groupby(self.id_col): 
             company = company.sort_values(by=self.date_col).reset_index(drop=True) # Sorterar datan för företaget efter datum
@@ -113,20 +137,24 @@ class FactorInvestingModel():
                 continue
 
             for i in valid_idx:
+                total_candidates += 1
                 j = i + self.dt
 
                 if j >= len(company):
+                    skipped_no_future += 1
                     continue
 
                 future_date = company.iloc[j][self.date_col]
 
                 if ((future_date.year > end_year) or (future_date.year == end_year and future_date.month > end_month)):
+                    skipped_future_outside_span += 1
                     continue
 
                 prc_t_f = self._safe_float(company.iloc[i]['PRC'])
                 prc_f_f = self._safe_float(company.iloc[j]['PRC'])
 
                 if prc_t_f is None or prc_f_f is None:
+                    skipped_bad_price += 1
                     continue
 
                 row = []
@@ -135,12 +163,14 @@ class FactorInvestingModel():
                 for param in self.parameters:
                     if param not in company.columns:
                         print(f'{key} has no {param}') 
+                        skipped_missing_param += 1
                         add = False
                         break
 
                     v = self._safe_float(company.iloc[i][param])
 
                     if v is None:
+                        skipped_missing_param += 1
                         print(f"{key} has no {param} in {company.iloc[i][self.date_col]}")
                         add = False
                         break
@@ -161,6 +191,14 @@ class FactorInvestingModel():
                         'prc_t': prc_t_f,
                         'prc_f': prc_f_f
                     })
+                    kept_rows += 1
+        
+        print(f"Total candidates: {total_candidates}")
+        print(f"Skipped: no future row: {skipped_no_future}")
+        print(f"Skipped: future outside span: {skipped_future_outside_span}")
+        print(f"Skipped: bad PRC: {skipped_bad_price}")
+        print(f"Skipped: missing/invalid parameter: {skipped_missing_param}")
+        print(f"Kept rows: {kept_rows}")
             
         self.X = np.asarray(columns, dtype=float)
         self.y = np.asarray(y, dtype=float)
