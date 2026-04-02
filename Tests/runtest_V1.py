@@ -7,12 +7,8 @@ from V1.Parametrar_enum import Parameter, regressionType, Alla_parametrar
 from Tests.ValidationV1_sc import *
 from V1.test_v1_class import FactorInvestingModel
 
-parametres = [ # Välj paramterar
-    Alla_parametrar.unemployment_change.value,
-    Alla_parametrar.inflation_yoy.value,
-    Alla_parametrar.ASSET_GROWTH.value,
-    Alla_parametrar.BID.value,
-    Alla_parametrar.LEVERAGE.value
+parametres = [ # Välj paramterar'
+    Alla_parametrar.VOLATILITET.value
 ]
                   
 reg = regressionType.OLS # Välj regressionsmetod
@@ -80,7 +76,7 @@ training_specifications = {'Training dates': train_span,
               'Regression type': reg_name,
               'Test dates': test_span,
               'Training parametres': parametres,
-              'Datapoints used in training': Model.data_points
+              #'Datapoints used in training': Model.data_points
 }
 
 

@@ -97,6 +97,9 @@ class FactorInvestingModel():
 
         (start_year, start_month), (end_year, end_month) = self.time_span
 
+        print("Parameters:", self.parameters)
+
+
         for key, company in self.df.groupby(self.id_col): 
             company = company.sort_values(by=self.date_col).reset_index(drop=True) # Sorterar datan för företaget efter datum
             dates = company[self.date_col]

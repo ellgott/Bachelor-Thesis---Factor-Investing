@@ -26,7 +26,7 @@ class FactorInvestingModel():
 
         BASE_DIR = Path(__file__).resolve().parent.parent # Hämta data ur mappen Data/ och sätter home-directory till föregående mapp
         
-        file = BASE_DIR / "Data" / "merged_dic_v1.js"
+        file = BASE_DIR / "Data" / "MergedData" / "merged_dic_1.js"
 
         with open(file, "r", encoding="utf-8") as f:
             self.file = json.load(f)

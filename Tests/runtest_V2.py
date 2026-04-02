@@ -8,10 +8,9 @@ from Tests.ValidationV1_sc import *
 from V2.class_V2 import FactorInvestingModel
 
 parametres = [ # Välj paramterar
-    Alla_parametrar.unemployment_change.value,
-    Alla_parametrar.inflation_yoy.value,
-    Alla_parametrar.ASSET_GROWTH.value,
-    Alla_parametrar.LEVERAGE.value
+    Alla_parametrar.MOM12_1.value,
+    Alla_parametrar.VOLATILITET.value,
+    Alla_parametrar.ROA.value
 ]
                   
 reg = regressionType.OLS # Välj regressionsmetod
