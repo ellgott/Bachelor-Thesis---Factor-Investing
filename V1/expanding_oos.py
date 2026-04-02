@@ -950,6 +950,35 @@ class ExpandingOOSModel(FactorInvestingModel):
                 if isinstance(v, (int, float)) and np.isfinite(v):
                     mlflow.log_metric(k, v)
 
+            # Log feature importance as metrics (importance_FACTOR = mean |coef|)
+            if self._coef_history:
+                coef_df = pd.DataFrame(self._coef_history)
+                for col in [c for c in coef_df.columns if c not in ['date', 'period']]:
+                    vals = coef_df[col].values
+                    name = col.replace('z_', '')
+                    mlflow.log_metric(f"importance_{name}", float(np.mean(np.abs(vals))))
+                    mlflow.log_metric(f"survival_{name}", float(np.mean(vals != 0) * 100))
+
+            # Log univariate IC per factor (IC_FACTOR = mean monthly correlation)
+            if hasattr(self, '_oos_df') and self._oos_df is not None:
+                df = self._oos_df
+                for f in self._features:
+                    if f not in df.columns:
+                        continue
+                    monthly_ics = []
+                    for _, g in df.dropna(subset=[f, 'fwd_ret']).groupby('date'):
+                        if len(g) < 10:
+                            continue
+                        ic = g[f].corr(g['fwd_ret'])
+                        if np.isfinite(ic):
+                            monthly_ics.append(ic)
+                    if monthly_ics:
+                        name = f.replace('z_', '')
+                        mlflow.log_metric(f"IC_{name}", float(np.mean(monthly_ics)))
+                        ic_std = np.std(monthly_ics)
+                        if ic_std > 0:
+                            mlflow.log_metric(f"ICIR_{name}", float(np.mean(monthly_ics) / ic_std))
+
         print(f"  MLflow logged: '{run_name}' ({reg}, {period})")
 
     # ───────────────────────────────────────────────────────────
