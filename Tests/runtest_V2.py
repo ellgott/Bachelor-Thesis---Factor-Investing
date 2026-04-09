@@ -3,17 +3,13 @@ from pathlib import Path
 import pandas as pd
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from V1.Parametrar_enum import Parameter, regressionType, Alla_parametrar
+from V1.Parametrar_enum import Parametrar, regressionType
 from Tests.ValidationV1_sc import *
 from V2.class_V2 import FactorInvestingModel
 
-parameters = [ # Välj paramterar
-    Alla_parametrar.MOM12_1.value,
-    Alla_parametrar.VOLATILITET.value,
-    Alla_parametrar.ROA.value
-]
+parameters = Parametrar.all()
                   
-reg = regressionType.OLS # Välj regressionsmetod
+reg = regressionType.ElasticNet # Välj regressionsmetod
 reg_name = reg.value
 
 train_span = ['2008-01', '2020-02']

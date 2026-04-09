@@ -110,9 +110,10 @@ class FactorInvestingModel():
         meta = [] # Metadata som sparas för varje rad i X och y, kan användas för att analysera resultaten senare
 
         (start_year, start_month), (end_year, end_month) = self.time_span
+        start_date = pd.Timestamp(start_year, start_month, 1)
+        end_date = pd.Timestamp(end_year, end_month, 1) + pd.offsets.MonthEnd(0)
 
         print("Parameters:", self.parameters)
-
         print("time_span:", self.time_span)
         print("Global min date:", self.df[self.date_col].min())
         print("Global max date:", self.df[self.date_col].max())
@@ -127,15 +128,17 @@ class FactorInvestingModel():
         kept_rows = 0
 
         for key, company in self.df.groupby(self.id_col): 
-            company = company.sort_values(by=self.date_col).reset_index(drop=True) # Sorterar datan för företaget efter datum
-            dates = company[self.date_col]
+            company = company.reset_index(drop=True) # Gör om index så att det går från 0 till n-1 för varje företag
+            dates = company[self.date_col].to_numpy()
+            prc = pd.to_numeric(company['PRC'], errors='coerce').to_numpy() # Gör om PRC-kolumnen till numerisk, icke-konverterbara värden blir NaN
 
+            param_arrays = {param: pd.to_numeric(company[param], errors="coerce").to_numpy() for param in self.parameters if param in company.columns} # Gör om alla valda parametrar till numeriska arrayer, icke-konverterbara värden blir NaN
+            
             # Bygger en lista med alla index i där datumet ligger inom det valda tidsspannet
-            valid_idx = [i for i, d in enumerate(dates) if ((d.year > start_year) or (d.year == start_year and d.month >= start_month)) and ((d.year < end_year) or (d.year == end_year and d.month <= end_month))] 
+            valid_idx = np.where((dates >= start_date) & (dates <= end_date))[0]
 
             # Hoppar över bolag som inte har några giltiga datum i det valda tidsspannet
             if len(valid_idx) == 0:
-                print(f'Company {key} lacks data in the chosen time span')
                 continue
 
             for i in valid_idx:
@@ -146,16 +149,16 @@ class FactorInvestingModel():
                     skipped_no_future += 1
                     continue
 
-                future_date = company.iloc[j][self.date_col]
+                future_date = dates[j]
 
-                if ((future_date.year > end_year) or (future_date.year == end_year and future_date.month > end_month)):
+                if future_date > end_date:    
                     skipped_future_outside_span += 1
                     continue
 
-                prc_t_f = self._safe_float(company.iloc[i]['PRC'])
-                prc_f_f = self._safe_float(company.iloc[j]['PRC'])
+                prc_t = prc[i]
+                prc_f = prc[j]
 
-                if prc_t_f is None or prc_f_f is None:
+                if not np.isfinite(prc_t) or not np.isfinite(prc_f):
                     skipped_bad_price += 1
                     continue
 
@@ -163,17 +166,15 @@ class FactorInvestingModel():
                 add = True
 
                 for param in self.parameters:
-                    if param not in company.columns:
-                        print(f'{key} has no {param}') 
+                    if param not in param_arrays:
                         skipped_missing_param += 1
                         add = False
                         break
 
-                    v = self._safe_float(company.iloc[i][param])
+                    v = param_arrays[param][i]
 
-                    if v is None:
+                    if not np.isfinite(v):
                         skipped_missing_param += 1
-                        print(f"{key} has no {param} in {company.iloc[i][self.date_col]}")
                         add = False
                         break
 
@@ -181,17 +182,17 @@ class FactorInvestingModel():
 
                 if add:
                     columns.append(row)
-                    y.append(prc_f_f / prc_t_f - 1.0)
+                    y.append(prc_f / prc_t - 1.0)
 
                     # Sparar metadata för varje rad i X och y, kan användas för att analysera resultaten senare
                     meta.append({
                         'company': key,
-                        'date_t': company.iloc[i][self.date_col],
-                        'date_f': company.iloc[j][self.date_col],
+                        'date_t': dates[i],
+                        'date_f': dates[j],
                         "i": i,
                         "j": j,
-                        'prc_t': prc_t_f,
-                        'prc_f': prc_f_f
+                        'prc_t': prc_t,
+                        'prc_f': prc_f
                     })
                     kept_rows += 1
         
