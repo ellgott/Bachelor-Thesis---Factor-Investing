@@ -1,7 +1,6 @@
 import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
-from scipy.stats import spearmanr
 
 def build_eval_df(y_true_price, y_pred_price, y_true_return, y_pred_return, meta_val):
 

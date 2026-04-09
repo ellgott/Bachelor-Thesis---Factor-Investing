@@ -6,6 +6,9 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from V1.Parametrar_enum import Parameter, regressionType, Alla_parametrar
 from Tests.ValidationV1_sc import *
 from V2.class_V2 import FactorInvestingModel
+from define_test import runModelTesting
+
+experiment_name = 'V2 Tests'
 
 parameters = [ # Välj paramterar
     Alla_parametrar.MOM12_1.value,
@@ -13,92 +16,22 @@ parameters = [ # Välj paramterar
     Alla_parametrar.ROA.value
 ]
                   
-reg = regressionType.OLS # Välj regressionsmetod
-reg_name = reg.value
+reg = regressionType.NeuralNetwork # Välj regressionsmetod
 
-train_span = ['2008-01', '2020-02']
+train_span = ['2008-01', '2012-01']
 dt = 3
 
-test_span = ['2021-01', '2024-01']
+layers = (10,10) # Välj lager om kör Neural Networks
 
 
-# Träna modellen
+# Bygg matriser
 Model = FactorInvestingModel()
 Model.chooseParameters(parameters, train_span, dt)
 Model.buildFloatMatrice() 
-reg.run(Model)
 
-# Vill plocka ut företag vi har data på, och iterera över vårt testspann
+test_span = ['2012-02', '2014-02']
 
-months = pd.date_range(start=test_span[0], end=test_span[1], freq='MS')
-
-predicted_return = []
-predicted_price = []
-correct_return = []
-correct_price = []
-
-meta_vals = []
-
-for comp in Model.companies:
-
-    for m in months:
-        date = m.strftime(('%Y-%m'))
-    
-        p_return, p_price, corr_return, corr_price = Model.makePred(comp, date)
-
-        #print(p_return, p_price, corr_return, corr_price)
-        if all(x is not None for x in [p_return, p_price, corr_return, corr_price]):
-
-            predicted_return.append(p_return)
-            predicted_price.append(p_price)
-            correct_return.append(corr_return)
-            correct_price.append(corr_price)
-            temp_dic = {'company': comp, 'date_t': date}
-            meta_vals.append(temp_dic)
-
-
-
-# Kör tester - börjar med Olles
-
-all_results = run_all_validation(correct_price, predicted_price, correct_return, predicted_return, meta_vals, k=None, top_n=10, bottom_n=10)
-
-portfolio_metrics = all_results['portfolio_metrics']
-ic_metrics = all_results['ic_metrics']
-reg_metrics = all_results['regression_metrics']
-
-test_results = portfolio_metrics | ic_metrics | reg_metrics
-
-test_results['Mean over/undershoot'] = np.sum([c-p for c,p in zip(correct_return,predicted_return)])/len(correct_price)
-
-
-# Logga parametrar och resultat
-
-training_specifications = {'Training dates': train_span, 
-              'Months predicted ahead': dt,
-              'Regression type': reg_name,
-              'Test dates': test_span,
-              'Training parameters': parameters,
-              #'Datapoints used in training': Model.data_points
-}
-
-
-
-mlflow.set_experiment(f"V2 Test") # Skapar ett experiment med rubrik
-
-
-with mlflow.start_run(run_name=f'{reg_name} Evaluation'): # Starta logging
-
-    for key, param in training_specifications.items(): # Lägger till alla parametrar i experimentet
-        mlflow.log_param(key, param)
-
-    mlflow.set_tag(reg_name, dt) # Lägger till egna tags om man vill
-
-    for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
-        mlflow.log_metric(test, result)
-
-#Model.print_skip_summary()
-
-print("Hej")
+runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers)
 
 
 
