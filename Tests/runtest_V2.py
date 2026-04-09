@@ -3,18 +3,14 @@ from pathlib import Path
 import pandas as pd
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from V1.Parametrar_enum import Parameter, regressionType, Alla_parametrar
+from V1.Parametrar_enum import Parametrar, regressionType
 from Tests.ValidationV1_sc import *
 from V2.class_V2 import FactorInvestingModel
 from define_test import runModelTesting
 
 experiment_name = 'V2 Tests'
 
-parameters = [ # Välj paramterar
-    Alla_parametrar.MOM12_1.value,
-    Alla_parametrar.VOLATILITET.value,
-    Alla_parametrar.ROA.value
-]
+parameters = Parametrar.all()
                   
 reg = regressionType.NeuralNetwork # Välj regressionsmetod
 

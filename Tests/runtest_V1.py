@@ -3,12 +3,12 @@ from pathlib import Path
 import pandas as pd
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from V1.Parametrar_enum import Parameter, regressionType, Alla_parametrar
+from V1.Parametrar_enum import Parametrar, regressionType
 from Tests.ValidationV1_sc import *
 from V1.test_v1_class import FactorInvestingModel
 
 parametres = [ # Välj paramterar'
-    Alla_parametrar.VOLATILITET.value
+    Parametrar.VOL12
 ]
                   
 reg = regressionType.OLS # Välj regressionsmetod
