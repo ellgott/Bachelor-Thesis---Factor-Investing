@@ -12,7 +12,7 @@ class FactorInvestingModel():
 
         print("CLASS FILE:", __file__)
 
-        file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb_v2.parquet"
+        file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb_v1.parquet"
 
         self.df = pd.read_parquet(file).copy() # Kopierar df för att inte ändra originalet
 
@@ -33,9 +33,11 @@ class FactorInvestingModel():
         print("After datetime conversion:")
         print(self.df[self.date_col].head())
         print("NaT in date:", self.df[self.date_col].isna().sum())
-        
+
         # Tar bort rader utan id eller datum
         self.df = self.df.dropna(subset=[self.id_col, self.date_col])
+
+        self.df[self.id_col] = self.df[self.id_col].astype(str).str.strip()
 
         # Sortera datum
         self.df = self.df.sort_values(by=[self.id_col, self.date_col]).reset_index(drop=True)
@@ -302,22 +304,18 @@ class FactorInvestingModel():
 
         input_date = pd.to_datetime(date)
 
-        comp_df = None
+        company_str = str(company).strip()
+        comp_df = self.df[self.df[self.id_col].astype(str).str.strip() == company_str]
 
-        try:
-            company_num = int(company)
-            comp_df = self.df[self.df[self.id_col] == company_num].copy()
-        except (ValueError, TypeError):
-            pass
-
-        if comp_df is None or comp_df.empty:
-            if "TICKER" not in self.df.columns:
-                raise ValueError("No TICKER column found in data")
-            
-            ticker_mask = self.df["TICKER"].astype(str).str.upper().eq(str(company).upper())
-            comp_df = self.df[ticker_mask].copy()
         if comp_df.empty:
-            raise ValueError(f"Company {company} not found in data.")
+            if "TICKER" not in self.df.columns:
+                return None, None, None, None
+            
+            ticker_mask = self.df["TICKER"].astype(str).str.upper().str.strip().eq(company_str.upper())
+            comp_df = self.df[ticker_mask].copy()
+
+        if comp_df.empty:
+            return None, None, None, None
         
         comp_df = comp_df.sort_values(self.date_col).reset_index(drop=True)
 
@@ -326,8 +324,8 @@ class FactorInvestingModel():
         matched_rows = comp_df[month_mask]
 
         if matched_rows.empty:
-            raise ValueError(f"No data found for company {company} in month {input_date.month} of year {input_date.year}.")
-        
+            return None, None, None, None
+                
         i = matched_rows.index[0]
 
         if i + self.dt >= len(comp_df):
@@ -337,7 +335,7 @@ class FactorInvestingModel():
             prc_now = self._safe_float(comp_df.iloc[i]['PRC'])
             prc_future = self._safe_float(comp_df.iloc[i + self.dt]['PRC'])
 
-            if prc_now is None or prc_future is None:
+            if prc_now is None or prc_future is None or prc_now == 0:
                 correct_return = None
                 correct_price = None
             else:
@@ -347,16 +345,19 @@ class FactorInvestingModel():
         row = []
         for param in self.parameters:
             if param not in comp_df.columns:
-                raise ValueError(f"Parameter {param} not found in data for company {company}")
+                return None, None, None, None
             
             v = self._safe_float(comp_df.iloc[i][param])
 
             if v is None:
-                raise ValueError(f"Parameter {param} is invalid for company {company} on date {date}")
+                return None, None, None, None
 
             row.append(v)
         
         X_new = np.asarray([row], dtype=float)
+
+        if not hasattr(self, 'model'):
+            raise ValueError("Model has not been trained yet.")
 
         pred_return = float(self.model.predict(X_new)[0])
 

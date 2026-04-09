@@ -7,7 +7,7 @@ from V1.Parametrar_enum import Parameter, regressionType, Alla_parametrar
 from Tests.ValidationV1_sc import *
 from V2.class_V2 import FactorInvestingModel
 
-parametres = [ # Välj paramterar
+parameters = [ # Välj paramterar
     Alla_parametrar.MOM12_1.value,
     Alla_parametrar.VOLATILITET.value,
     Alla_parametrar.ROA.value
@@ -24,7 +24,7 @@ test_span = ['2021-01', '2024-01']
 
 # Träna modellen
 Model = FactorInvestingModel()
-Model.chooseParameters(parametres, train_span, dt)
+Model.chooseParameters(parameters, train_span, dt)
 Model.buildFloatMatrice() 
 reg.run(Model)
 
@@ -77,13 +77,13 @@ training_specifications = {'Training dates': train_span,
               'Months predicted ahead': dt,
               'Regression type': reg_name,
               'Test dates': test_span,
-              'Training parametres': parametres,
-              'Datapoints used in training': Model.data_points
+              'Training parameters': parameters,
+              #'Datapoints used in training': Model.data_points
 }
 
 
 
-mlflow.set_experiment(f"V1 Evaluation") # Skapar ett experiment med rubrik
+mlflow.set_experiment(f"V2 Test") # Skapar ett experiment med rubrik
 
 
 with mlflow.start_run(run_name=f'{reg_name} Evaluation'): # Starta logging
@@ -96,7 +96,7 @@ with mlflow.start_run(run_name=f'{reg_name} Evaluation'): # Starta logging
     for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
         mlflow.log_metric(test, result)
 
-Model.print_skip_summary()
+#Model.print_skip_summary()
 
 print("Hej")
 
