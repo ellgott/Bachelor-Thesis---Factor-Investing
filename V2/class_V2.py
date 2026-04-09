@@ -2,6 +2,7 @@ import pandas as pd
 from pathlib import Path
 import numpy as np
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet
+from sklearn.neural_network import MLPRegressor
 import warnings
 
 warnings.filterwarnings("ignore")
@@ -80,8 +81,9 @@ class FactorInvestingModel():
         return x
     
         
-    def buildFloatMatrice(self):
-        self._buildMatrice() # Börjar med att bygga matris för alla valda paramterar
+    def buildFloatMatrice(self, test=False):
+
+        self._buildMatrice(test) # Börjar med att bygga matris för alla valda paramterar
 
         float_rows = []
         float_y = [] 
@@ -95,23 +97,37 @@ class FactorInvestingModel():
                 float_y.append(y_val)
                 float_meta.append(meta_val)
         
-        self.float_X = np.asarray(float_rows) if float_rows else np.empty((0, len(self.parameters)))
-        self.float_y = np.asarray(float_y, dtype=float)
-        self.float_meta = float_meta
+        if test==False:
+            self.float_X = np.asarray(float_rows) if float_rows else np.empty((0, len(self.parameters)))
+            self.float_y = np.asarray(float_y, dtype=float)
+            self.float_meta = float_meta
+            self.data_points, _ = self.float_X.shape
+        
+        if test:
+            self.test_X = np.asarray(float_rows) if float_rows else np.empty((0, len(self.parameters)))
+            self.test_y = np.asarray(float_y, dtype=float)
+            self.test_meta = float_meta
+            self.test_data_points, _ = self.float_X.shape
 
+
+        print("Matrix successfully built")
         
 
-    def _buildMatrice(self):
+    def _buildMatrice(self, test):
 
         """Bygger matriser med alla valda parametrar i det valda tidsspannet"""
 
         columns = []
         y = []
+        y_price = []
         meta = [] # Metadata som sparas för varje rad i X och y, kan användas för att analysera resultaten senare
 
-        (start_year, start_month), (end_year, end_month) = self.time_span
-        start_date = pd.Timestamp(start_year, start_month, 1)
-        end_date = pd.Timestamp(end_year, end_month, 1) + pd.offsets.MonthEnd(0)
+        if test==False:
+            (start_year, start_month), (end_year, end_month) = self.time_span
+            start_date = pd.Timestamp(start_year, start_month, 1)
+            end_date = pd.Timestamp(end_year, end_month, 1) + pd.offsets.MonthEnd(0)
+        else:
+            (start_year, start_month), (end_year, end_month) = self.test_span
 
         print("Parameters:", self.parameters)
         print("time_span:", self.time_span)
@@ -293,8 +309,41 @@ class FactorInvestingModel():
         
         return model
         
-    def runTraning(self):
-        pass   
+    def _runNeuralNetwork(self, layers=(10,)):
+
+        if not hasattr(self, 'float_X') or not hasattr(self, 'float_y'):
+            self.buildFloatMatrice() # Bygger matriser om de inte redan finns
+
+        # Skapar np-array om obj ej är en array
+        X = np.asarray(self.float_X, dtype=float) 
+        y = np.asarray(self.float_y, dtype=float)
+
+        self.hidden_layer = 10
+
+        self.model = MLPRegressor(
+        hidden_layer_sizes=layers,
+        activation='relu',
+        solver='adam',
+        max_iter=1000,
+        random_state=42)
+
+        self.model.fit(X,y)
+
+    def makePredAlternative(self, test_span):
+
+        start = pd.to_datetime(test_span[0])
+        end = pd.to_datetime(test_span[1])
+
+        self.test_span = [(start.year, start.month), (end.year, end.month)]
+
+        self.buildFloatMatrice(test=True)
+
+        X = self.test_X
+        y_true = self.test_y
+
+        y_pred = self.model.predict(X)
+
+        return y_pred, y_true
 
     def makePred(self, company: str, date: str): # TODO Gör storskalig prediktion
         """

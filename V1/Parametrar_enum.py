@@ -5,8 +5,9 @@ class regressionType(Enum):
     OLS = "ols"
     Lasso = "lasso"
     ElasticNet = "elasticnet"
+    NeuralNetwork = "Neural Network"
 
-    def run(self, model):
+    def run(self, model, layers=(10,)):
         if self == regressionType.Ridge:
             return model._runRidge()
         elif self == regressionType.OLS:
@@ -15,6 +16,8 @@ class regressionType(Enum):
             return model._runLasso()
         elif self == regressionType.ElasticNet:
             return model._runElasticNet()
+        elif self == regressionType.NeuralNetwork:
+            return model._runNeuralNetwork(layers)
 
 # ------------------------------------------------------------------
 # Alla parametrar
