@@ -8,16 +8,20 @@ from Tests.ValidationV1_sc import *
 from V2.class_V2 import FactorInvestingModel
 from define_test import runModelTesting
 
-experiment_name = 'V2 Tests'
+experiment_name = 'V2 Test'
 
-parameters = Parametrar.all()
+parameters = [ # Välj paramterar
+    Parametrar.MOM12_1.value,
+    Parametrar.VOL12.value,
+    Parametrar.ROA.value
+]
                   
-reg = regressionType.NeuralNetwork # Välj regressionsmetod
+reg = regressionType.OLS # Välj regressionsmetod
 
 train_span = ['2008-01', '2012-01']
 dt = 3
 
-layers = (10,10) # Välj lager om kör Neural Networks
+layers = None # Välj lager om kör Neural Networks, annars layers = None
 
 
 # Bygg matriser

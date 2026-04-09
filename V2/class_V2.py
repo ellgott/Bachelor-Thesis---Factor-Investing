@@ -128,6 +128,8 @@ class FactorInvestingModel():
             end_date = pd.Timestamp(end_year, end_month, 1) + pd.offsets.MonthEnd(0)
         else:
             (start_year, start_month), (end_year, end_month) = self.test_span
+            start_date = pd.Timestamp(start_year, start_month, 1)
+            end_date = pd.Timestamp(end_year, end_month, 1) + pd.offsets.MonthEnd(0)
 
         print("Parameters:", self.parameters)
         print("time_span:", self.time_span)
@@ -318,7 +320,6 @@ class FactorInvestingModel():
         X = np.asarray(self.float_X, dtype=float) 
         y = np.asarray(self.float_y, dtype=float)
 
-        self.hidden_layer = 10
 
         self.model = MLPRegressor(
         hidden_layer_sizes=layers,

@@ -3,12 +3,14 @@ from pathlib import Path
 import pandas as pd
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from V1.Parametrar_enum import Parameter, regressionType, Alla_parametrar
+from V1.Parametrar_enum import Parametrar, regressionType
 from Tests.ValidationV1_sc import *
 from V2.class_V2 import FactorInvestingModel
 
 
 def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers=None):
+
+    mlflow.set_tracking_uri("sqlite:///mlflow.db")
 
     reg_name = reg.value
 
