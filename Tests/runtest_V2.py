@@ -10,11 +10,7 @@ from define_test import runModelTesting
 
 experiment_name = 'V2 Test'
 
-parameters = [ # Välj paramterar
-    Parametrar.MOM12_1.value,
-    Parametrar.VOL12.value,
-    Parametrar.ROA.value
-]
+parameters = Parametrar.all()
                   
 reg = regressionType.OLS # Välj regressionsmetod
 
