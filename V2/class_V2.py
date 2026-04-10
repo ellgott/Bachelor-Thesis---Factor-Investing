@@ -2,6 +2,7 @@ import pandas as pd
 from pathlib import Path
 import numpy as np
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet
+from sklearn.neural_network import MLPRegressor
 import warnings
 
 warnings.filterwarnings("ignore")
@@ -12,7 +13,7 @@ class FactorInvestingModel():
 
         print("CLASS FILE:", __file__)
 
-        file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb_v1.parquet"
+        file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb.parquet"
 
         self.df = pd.read_parquet(file).copy() # Kopierar df för att inte ändra originalet
 
@@ -80,8 +81,9 @@ class FactorInvestingModel():
         return x
     
         
-    def buildFloatMatrice(self):
-        self._buildMatrice() # Börjar med att bygga matris för alla valda paramterar
+    def buildFloatMatrice(self, test=False):
+
+        self._buildMatrice(test) # Börjar med att bygga matris för alla valda paramterar
 
         float_rows = []
         float_y = [] 
@@ -95,24 +97,41 @@ class FactorInvestingModel():
                 float_y.append(y_val)
                 float_meta.append(meta_val)
         
-        self.float_X = np.asarray(float_rows) if float_rows else np.empty((0, len(self.parameters)))
-        self.float_y = np.asarray(float_y, dtype=float)
-        self.float_meta = float_meta
+        if test==False:
+            self.float_X = np.asarray(float_rows) if float_rows else np.empty((0, len(self.parameters)))
+            self.float_y = np.asarray(float_y, dtype=float)
+            self.float_meta = float_meta
+            self.data_points, _ = self.float_X.shape
+        
+        if test:
+            self.test_X = np.asarray(float_rows) if float_rows else np.empty((0, len(self.parameters)))
+            self.test_y = np.asarray(float_y, dtype=float)
+            self.test_meta = float_meta
+            self.test_data_points, _ = self.float_X.shape
 
+
+        print("Matrix successfully built")
         
 
-    def _buildMatrice(self):
+    def _buildMatrice(self, test):
 
         """Bygger matriser med alla valda parametrar i det valda tidsspannet"""
 
         columns = []
         y = []
+        y_price = []
         meta = [] # Metadata som sparas för varje rad i X och y, kan användas för att analysera resultaten senare
 
-        (start_year, start_month), (end_year, end_month) = self.time_span
+        if test==False:
+            (start_year, start_month), (end_year, end_month) = self.time_span
+            start_date = pd.Timestamp(start_year, start_month, 1)
+            end_date = pd.Timestamp(end_year, end_month, 1) + pd.offsets.MonthEnd(0)
+        else:
+            (start_year, start_month), (end_year, end_month) = self.test_span
+            start_date = pd.Timestamp(start_year, start_month, 1)
+            end_date = pd.Timestamp(end_year, end_month, 1) + pd.offsets.MonthEnd(0)
 
         print("Parameters:", self.parameters)
-
         print("time_span:", self.time_span)
         print("Global min date:", self.df[self.date_col].min())
         print("Global max date:", self.df[self.date_col].max())
@@ -127,15 +146,17 @@ class FactorInvestingModel():
         kept_rows = 0
 
         for key, company in self.df.groupby(self.id_col): 
-            company = company.sort_values(by=self.date_col).reset_index(drop=True) # Sorterar datan för företaget efter datum
-            dates = company[self.date_col]
+            company = company.reset_index(drop=True) # Gör om index så att det går från 0 till n-1 för varje företag
+            dates = company[self.date_col].to_numpy()
+            prc = pd.to_numeric(company['PRC'], errors='coerce').to_numpy() # Gör om PRC-kolumnen till numerisk, icke-konverterbara värden blir NaN
 
+            param_arrays = {param: pd.to_numeric(company[param], errors="coerce").to_numpy() for param in self.parameters if param in company.columns} # Gör om alla valda parametrar till numeriska arrayer, icke-konverterbara värden blir NaN
+            
             # Bygger en lista med alla index i där datumet ligger inom det valda tidsspannet
-            valid_idx = [i for i, d in enumerate(dates) if ((d.year > start_year) or (d.year == start_year and d.month >= start_month)) and ((d.year < end_year) or (d.year == end_year and d.month <= end_month))] 
+            valid_idx = np.where((dates >= start_date) & (dates <= end_date))[0]
 
             # Hoppar över bolag som inte har några giltiga datum i det valda tidsspannet
             if len(valid_idx) == 0:
-                print(f'Company {key} lacks data in the chosen time span')
                 continue
 
             for i in valid_idx:
@@ -146,16 +167,16 @@ class FactorInvestingModel():
                     skipped_no_future += 1
                     continue
 
-                future_date = company.iloc[j][self.date_col]
+                future_date = dates[j]
 
-                if ((future_date.year > end_year) or (future_date.year == end_year and future_date.month > end_month)):
+                if future_date > end_date:    
                     skipped_future_outside_span += 1
                     continue
 
-                prc_t_f = self._safe_float(company.iloc[i]['PRC'])
-                prc_f_f = self._safe_float(company.iloc[j]['PRC'])
+                prc_t = prc[i]
+                prc_f = prc[j]
 
-                if prc_t_f is None or prc_f_f is None:
+                if not np.isfinite(prc_t) or not np.isfinite(prc_f):
                     skipped_bad_price += 1
                     continue
 
@@ -163,17 +184,15 @@ class FactorInvestingModel():
                 add = True
 
                 for param in self.parameters:
-                    if param not in company.columns:
-                        print(f'{key} has no {param}') 
+                    if param not in param_arrays:
                         skipped_missing_param += 1
                         add = False
                         break
 
-                    v = self._safe_float(company.iloc[i][param])
+                    v = param_arrays[param][i]
 
-                    if v is None:
+                    if not np.isfinite(v):
                         skipped_missing_param += 1
-                        print(f"{key} has no {param} in {company.iloc[i][self.date_col]}")
                         add = False
                         break
 
@@ -181,17 +200,17 @@ class FactorInvestingModel():
 
                 if add:
                     columns.append(row)
-                    y.append(prc_f_f / prc_t_f - 1.0)
+                    y.append(prc_f / prc_t - 1.0)
 
                     # Sparar metadata för varje rad i X och y, kan användas för att analysera resultaten senare
                     meta.append({
                         'company': key,
-                        'date_t': company.iloc[i][self.date_col],
-                        'date_f': company.iloc[j][self.date_col],
+                        'date_t': dates[i],
+                        'date_f': dates[j],
                         "i": i,
                         "j": j,
-                        'prc_t': prc_t_f,
-                        'prc_f': prc_f_f
+                        'prc_t': prc_t,
+                        'prc_f': prc_f
                     })
                     kept_rows += 1
         
@@ -292,8 +311,40 @@ class FactorInvestingModel():
         
         return model
         
-    def runTraning(self):
-        pass   
+    def _runNeuralNetwork(self, layers=(10,)):
+
+        if not hasattr(self, 'float_X') or not hasattr(self, 'float_y'):
+            self.buildFloatMatrice() # Bygger matriser om de inte redan finns
+
+        # Skapar np-array om obj ej är en array
+        X = np.asarray(self.float_X, dtype=float) 
+        y = np.asarray(self.float_y, dtype=float)
+
+
+        self.model = MLPRegressor(
+        hidden_layer_sizes=layers,
+        activation='relu',
+        solver='adam',
+        max_iter=1000,
+        random_state=42)
+
+        self.model.fit(X,y)
+
+    def makePredAlternative(self, test_span):
+
+        start = pd.to_datetime(test_span[0])
+        end = pd.to_datetime(test_span[1])
+
+        self.test_span = [(start.year, start.month), (end.year, end.month)]
+
+        self.buildFloatMatrice(test=True)
+
+        X = self.test_X
+        y_true = self.test_y
+
+        y_pred = self.model.predict(X)
+
+        return y_pred, y_true
 
     def makePred(self, company: str, date: str): # TODO Gör storskalig prediktion
         """
