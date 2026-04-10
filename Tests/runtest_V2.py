@@ -10,39 +10,18 @@ from define_test import runModelTesting
 
 experiment_name = 'V2 Test'
 
-parameters = [ # Välj paramterary
-    Parametrar.BM,
-    Parametrar.LOG_MCAP,    
-    Parametrar.ROA,
-    Parametrar.ROE,
-    Parametrar.OP,
-    Parametrar.GP,
-    Parametrar.ASSET_GROWTH,
-    Parametrar.SALES_GROWTH_YOY,
-    Parametrar.SOLIDITY,
-    Parametrar.LEVERAGE,
-    Parametrar.MOM12_1,
-    Parametrar.MOM6_1,
-    Parametrar.REV1,
-    Parametrar.VOL12,
-    Parametrar.TURNOVER,
-    Parametrar.EP,
-    Parametrar.CFP,
-    Parametrar.inflation_yoy,
-    Parametrar.rate_change,
-    Parametrar.term_spread,
-    Parametrar.credit_spread,
-    Parametrar.ip_grpwth_yoy,
-    Parametrar.unemployment_change,
-    
+parameters = [ # Välj paramterar
+    Parametrar.MOM12_1.value,
+    Parametrar.VOL12.value,
+    Parametrar.ROA.value
 ]
                   
-reg = regressionType.NeuralNetwork # Välj regressionsmetod
+reg = regressionType.Ridge # Välj regressionsmetod
 
 train_span = ['2008-01', '2012-01']
 dt = 3
 
-layers = (64, 32, 16) # Välj lager om kör Neural Networks, annars layers = None
+layers = None # Välj lager om kör Neural Networks, annars layers = None
 
 
 # Bygg matriser
