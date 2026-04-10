@@ -1,7 +1,0 @@
-{
-  "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
-  "python.terminal.activateEnvironment": true,
-  "code-runner.executorMap": {
-    "python": "\"C:\\Users\\eliza\\Desktop\\Kandidatarbetet\\.venv\\Scripts\\python.exe\" -u"
-  }
-}
