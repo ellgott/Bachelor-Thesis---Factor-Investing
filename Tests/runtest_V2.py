@@ -10,9 +10,13 @@ from define_test import runModelTesting
 
 experiment_name = 'V2 Test'
 
-parameters = Parametrar.all()
+parameters = [ # Välj paramterar
+    Parametrar.MOM12_1.value,
+    Parametrar.VOL12.value,
+    Parametrar.ROA.value
+]
                   
-reg = regressionType.OLS # Välj regressionsmetod
+reg = regressionType.Ridge # Välj regressionsmetod
 
 train_span = ['2008-01', '2012-01']
 dt = 3
@@ -44,6 +48,8 @@ runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_na
 
 
 # Man kan också spara sina färdigtränade modeller på mlflow, och ladda dem igen senare utan att behöva träna om dem, sortera dem efter resultat osv
+
+
 
 
 
