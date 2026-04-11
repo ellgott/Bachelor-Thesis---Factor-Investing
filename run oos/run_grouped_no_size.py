@@ -22,12 +22,12 @@ run_grouped_pipeline(
     vvix_path="Data/vvix.csv",
     fg_path="Data/fear-greed-index.csv",
     dt=3,
-    reg_type='ridge',
+    reg_type='elasticnet',
     val_months=42,
     live_months=42,
     rebal_months=3,
     n_long=100,
-    n_short=50,
+    n_short=100,
     exclude_groups=['SIZE', 'LIQUIDITY'],   # Remove size and liquidity bias
     log_mlflow=True,
 )
