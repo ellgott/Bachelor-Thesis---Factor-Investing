@@ -136,14 +136,7 @@ def run_grouped_pipeline(model, crsp_path, compustat_path,
 
     # Build grouped factors on the panel
     print("\nBuilding factor groups:")
-    model._panel, grouped_cols = build_grouped_factors(model._panel)
-
-    # Exclude specified groups
-    if exclude_groups:
-        excluded = [f'GRP_{g}' for g in exclude_groups]
-        before = len(grouped_cols)
-        grouped_cols = [c for c in grouped_cols if c not in excluded]
-        print(f"\n  Excluded: {exclude_groups} ({before} → {len(grouped_cols)} groups)")
+    model._panel, grouped_cols_all = build_grouped_factors(model._panel)
 
     # ── Build macro/sentiment × group interactions ──
     # Raw macro/sentiment values are identical for all stocks in the same month,
@@ -151,38 +144,48 @@ def run_grouped_pipeline(model, crsp_path, compustat_path,
     # The solution: interact them with grouped factors. This captures HOW
     # macro/sentiment conditions change each factor's effect on returns.
     # E.g. VIX × MOMENTUM = does momentum work differently when VIX is high?
+    #
+    # Interactions are built with ALL groups (including SIZE, LIQUIDITY).
+    # exclude_groups then removes both the group column AND its interactions.
     print("\n  Building macro/sentiment interactions:")
 
     interaction_cols = []
     sentiment_interact = ['VIX', 'VVIX', 'FG', 'VVIX_VIX']
     macro_interact = ['credit_spread', 'term_spread', 'inflation_yoy',
                       'rate_change', 'ip_growth_yoy', 'unemployment_change']
-    interact_with = [c for c in grouped_cols if c in model._panel.columns]
+
+    # Use ALL groups for interactions (before exclusion)
+    all_interact_groups = [c for c in grouped_cols_all if c in model._panel.columns]
 
     for signal in sentiment_interact + macro_interact:
         if signal not in model._panel.columns:
             continue
-        # Z-score the signal per month (for sentiment this is just standardizing)
         sig_z = f'_z_{signal}'
         model._panel[sig_z] = model._panel.groupby('date')[signal].transform(
             lambda x: (x - x.mean()) / x.std() if x.std() > 0 else 0)
         model._panel[sig_z] = model._panel[sig_z].fillna(0)
 
-        for grp in interact_with:
+        for grp in all_interact_groups:
             name = f'{signal}_x_{grp.replace("GRP_", "")}'
             model._panel[name] = model._panel[sig_z] * model._panel[grp]
             interaction_cols.append(name)
 
         model._panel.drop(columns=[sig_z], inplace=True)
 
-    if interaction_cols:
-        print(f"    Created {len(interaction_cols)} interactions")
-        for ic in interaction_cols[:6]:
-            print(f"      {ic}")
-        if len(interaction_cols) > 6:
-            print(f"      ... and {len(interaction_cols) - 6} more")
+    print(f"    Created {len(interaction_cols)} interactions (all groups)")
 
-    # Use grouped factors + interactions (NOT raw macro/sentiment — they're constants)
+    # Now apply exclusions: remove group columns AND their interactions
+    if exclude_groups:
+        excluded_tags = [g for g in exclude_groups]  # e.g. ['SIZE', 'LIQUIDITY']
+        grouped_cols = [c for c in grouped_cols_all if c not in [f'GRP_{g}' for g in exclude_groups]]
+        interaction_cols = [c for c in interaction_cols
+                           if not any(c.endswith(f'_x_{tag}') for tag in excluded_tags)]
+        print(f"    After excluding {exclude_groups}: "
+              f"{len(grouped_cols)} groups, {len(interaction_cols)} interactions")
+    else:
+        grouped_cols = grouped_cols_all
+
+    # Final parameter list
     model.parametres = grouped_cols + interaction_cols
 
     print(f"\nUsing {len(model.parametres)} factors: "
