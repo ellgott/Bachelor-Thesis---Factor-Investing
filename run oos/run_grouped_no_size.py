@@ -34,10 +34,10 @@ run_grouped_pipeline(
 
 # Alpha test
 print("\n\n" + "█" * 60)
-print("  ALPHA TESTS (no SIZE, Ridge)")
+print("  ALPHA TESTS (no SIZE, elasticnet)")
 print("█" * 60)
 
 for period in ['val', 'live']:
     results = run_alpha_test(model, period=period)
     if results is not None:
-        log_alpha_to_mlflow(results, reg_type='ridge_no_size', period=period)
+        log_alpha_to_mlflow(results, reg_type='elasticnet_no_size', period=period)
