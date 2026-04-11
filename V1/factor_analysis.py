@@ -224,8 +224,8 @@ def run_grouped_pipeline(model, crsp_path, compustat_path,
     model.plot_cumulative()
     model.plot_monthly_ic()
     model.plot_diagnostics()
-    model.feature_importance(top_n=50)
-    model.univariate_ic(top_n=50)
+    model.feature_importance(top_n=100)
+    model.univariate_ic(top_n=100)
 
     return model
 
