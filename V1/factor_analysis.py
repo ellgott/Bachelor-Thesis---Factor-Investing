@@ -113,14 +113,16 @@ def run_grouped_pipeline(model, crsp_path, compustat_path,
                          dt=3, reg_type='ridge',
                          val_months=42, live_months=42, rebal_months=3,
                          n_long=100, n_short=50,
+                         exclude_groups=None,
                          log_mlflow=False, experiment_name='V1 Evaluation'):
     """
     Run the expanding-window OOS pipeline using GROUPED factors
     instead of individual ones.
 
-    The grouped factors (VALUE, MOMENTUM, QUALITY, etc.) replace
-    the 16 individual stock factors, reducing features from ~35 to ~14
-    (8 groups + 6 macro + interactions).
+    Args:
+        exclude_groups: List of group names to exclude, e.g. ['SIZE', 'LIQUIDITY'].
+                        Removes these from the feature set to prevent them from
+                        dominating the regression.
     """
     print(f"{'='*60}")
     print(f"  GROUPED FACTORS — {reg_type.upper()} OOS PIPELINE")
@@ -135,6 +137,13 @@ def run_grouped_pipeline(model, crsp_path, compustat_path,
     # Build grouped factors on the panel
     print("\nBuilding factor groups:")
     model._panel, grouped_cols = build_grouped_factors(model._panel)
+
+    # Exclude specified groups
+    if exclude_groups:
+        excluded = [f'GRP_{g}' for g in exclude_groups]
+        before = len(grouped_cols)
+        grouped_cols = [c for c in grouped_cols if c not in excluded]
+        print(f"\n  Excluded: {exclude_groups} ({before} → {len(grouped_cols)} groups)")
 
     # Replace individual stock factors with grouped ones in the parameter list
     macro_factors = [f for f in model.MACRO_FACTORS if f in model._panel.columns]
