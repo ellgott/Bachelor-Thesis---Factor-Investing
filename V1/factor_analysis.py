@@ -154,8 +154,9 @@ def run_grouped_pipeline(model, crsp_path, compustat_path,
     print("\n  Building macro/sentiment interactions:")
 
     interaction_cols = []
-    sentiment_interact = ['VIX', 'VVIX', 'FG']
-    macro_interact = ['credit_spread', 'term_spread', 'inflation_yoy']
+    sentiment_interact = ['VIX', 'VVIX', 'FG', 'VVIX_VIX']
+    macro_interact = ['credit_spread', 'term_spread', 'inflation_yoy',
+                      'rate_change', 'ip_growth_yoy', 'unemployment_change']
     interact_with = [c for c in grouped_cols if c in model._panel.columns]
 
     for signal in sentiment_interact + macro_interact:
