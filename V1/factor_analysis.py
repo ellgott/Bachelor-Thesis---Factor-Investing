@@ -145,13 +145,47 @@ def run_grouped_pipeline(model, crsp_path, compustat_path,
         grouped_cols = [c for c in grouped_cols if c not in excluded]
         print(f"\n  Excluded: {exclude_groups} ({before} → {len(grouped_cols)} groups)")
 
-    # Replace individual stock factors with grouped ones in the parameter list
-    macro_factors = [f for f in model.MACRO_FACTORS if f in model._panel.columns]
-    sentiment_factors = [f for f in model.SENTIMENT_FACTORS if f in model._panel.columns]
-    model.parametres = grouped_cols + macro_factors + sentiment_factors
+    # ── Build macro/sentiment × group interactions ──
+    # Raw macro/sentiment values are identical for all stocks in the same month,
+    # so cross-sectional regression ignores them (zero coefficient).
+    # The solution: interact them with grouped factors. This captures HOW
+    # macro/sentiment conditions change each factor's effect on returns.
+    # E.g. VIX × MOMENTUM = does momentum work differently when VIX is high?
+    print("\n  Building macro/sentiment interactions:")
+
+    interaction_cols = []
+    sentiment_interact = ['VIX', 'VVIX', 'FG']
+    macro_interact = ['credit_spread', 'term_spread', 'inflation_yoy']
+    interact_with = [c for c in grouped_cols if c in model._panel.columns]
+
+    for signal in sentiment_interact + macro_interact:
+        if signal not in model._panel.columns:
+            continue
+        # Z-score the signal per month (for sentiment this is just standardizing)
+        sig_z = f'_z_{signal}'
+        model._panel[sig_z] = model._panel.groupby('date')[signal].transform(
+            lambda x: (x - x.mean()) / x.std() if x.std() > 0 else 0)
+        model._panel[sig_z] = model._panel[sig_z].fillna(0)
+
+        for grp in interact_with:
+            name = f'{signal}_x_{grp.replace("GRP_", "")}'
+            model._panel[name] = model._panel[sig_z] * model._panel[grp]
+            interaction_cols.append(name)
+
+        model._panel.drop(columns=[sig_z], inplace=True)
+
+    if interaction_cols:
+        print(f"    Created {len(interaction_cols)} interactions")
+        for ic in interaction_cols[:6]:
+            print(f"      {ic}")
+        if len(interaction_cols) > 6:
+            print(f"      ... and {len(interaction_cols) - 6} more")
+
+    # Use grouped factors + interactions (NOT raw macro/sentiment — they're constants)
+    model.parametres = grouped_cols + interaction_cols
 
     print(f"\nUsing {len(model.parametres)} factors: "
-          f"{len(grouped_cols)} grouped + {len(macro_factors)} macro + {len(sentiment_factors)} sentiment")
+          f"{len(grouped_cols)} groups + {len(interaction_cols)} interactions")
 
     # Run OOS
     model.run_oos(reg_type=reg_type, val_months=val_months,
@@ -344,7 +378,7 @@ def run_alpha_test(model, period='live'):
         models['FF5'] = ['MKT', 'SMB', 'HML', 'RMW', 'CMA']
 
     if all(c in ff_aligned.columns for c in ['MKT', 'SMB', 'HML', 'WML', 'RMW', 'CMA']):
-        models['FF5+MOM'] = ['MKT', 'SMB', 'HML', 'WML', 'RMW', 'CMA']
+        models['FF5_MOM'] = ['MKT', 'SMB', 'HML', 'WML', 'RMW', 'CMA']
 
     if not models:
         print("Could not construct any factor models. Check data.")
