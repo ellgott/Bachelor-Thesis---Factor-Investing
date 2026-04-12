@@ -26,7 +26,7 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
 
     # Kör tester - börjar med Olles
 
-    all_results = run_all_validation(true_price, predicted_price, true_return, predicted_return, meta_vals, k=None, top_n=10, bottom_n=10)
+    all_results = run_all_validation(true_price, predicted_price, true_return, predicted_return, meta_vals, dt, k=None, top_n=10, bottom_n=10)
 
     portfolio_metrics = all_results['portfolio_metrics']
     ic_metrics = all_results['ic_metrics']
@@ -54,14 +54,12 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
         for key, param in training_specifications.items(): # Lägger till alla parametrar i experimentet
             mlflow.log_param(key, param)
 
-        mlflow.set_tag(reg_name, dt, test_span[0]) # Lägger till egna tags om man vill
+        mlflow.set_tag(reg_name, dt, test_span[0])# Lägger till egna tags om man vill
 
         for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
             mlflow.log_metric(test, result)
 
     print("Added in mlflow")
-
-    print(np.corrcoef(predicted_return, true_return))
    
     #plt.plot(np.arange(len(true_return)), true_return, label='True')
     #plt.plot(np.arange(len(true_return)), predicted_return, label='Predicted')
