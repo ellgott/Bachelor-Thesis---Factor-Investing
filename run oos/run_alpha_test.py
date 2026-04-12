@@ -1,7 +1,6 @@
 """
 Run alpha test on a regular (non-grouped) pipeline.
-Tests whether the model's portfolio generates alpha beyond
-Fama-French 3, Fama-French 5, and Carhart factors.
+No validation period. 60/40 split.
 """
 import sys
 from pathlib import Path
@@ -12,7 +11,6 @@ from V1.factor_analysis import run_alpha_test, log_alpha_to_mlflow
 
 model = ExpandingOOSModel()
 
-# Run the normal pipeline first
 model.run_pipeline(
     crsp_path="Data/crspv1.csv",
     compustat_path="Data/compustatv1.csv",
@@ -21,21 +19,19 @@ model.run_pipeline(
     vvix_path="Data/vvix.csv",
     fg_path="Data/fear-greed-index.csv",
     dt=3,
-    reg_type='ridge',
-    val_months=42,
-    live_months=42,
+    reg_type='elasticnet',
+    val_months=0,
+    live_months=126,
     rebal_months=3,
     n_long=100,
-    n_short=50,
+    n_short=100,
     log_mlflow=True,
 )
 
-# Then test alpha against FF3 / Carhart / FF5
 print("\n\n" + "█" * 60)
 print("  ALPHA TESTS")
 print("█" * 60)
 
-for period in ['val', 'live']:
-    results = run_alpha_test(model, period=period)
-    if results is not None:
-        log_alpha_to_mlflow(results, reg_type='ridge', period=period)
+results = run_alpha_test(model, period='live')
+if results is not None:
+    log_alpha_to_mlflow(results, reg_type='ridge', period='live')

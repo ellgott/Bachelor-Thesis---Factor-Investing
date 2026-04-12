@@ -318,6 +318,10 @@ def build_panel(crsp_path, compustat_path,
     if 'oper_cashflow' in df.columns:
         df['CFP'] = df['oper_cashflow'] / df['market_cap']
 
+    # Margin: EBIT / revenue
+    df['MARGIN'] = df['ebit'] / df['revenue']
+    df.loc[df['revenue'].abs() < 1e-6, 'MARGIN'] = np.nan
+
     # Risk / structure
     total_debt = df['debt_short'].fillna(0) + df['debt_long'].fillna(0)
     df['LEVERAGE'] = total_debt / df['book_equity']
@@ -332,7 +336,54 @@ def build_panel(crsp_path, compustat_path,
         lambda x: x.rolling(12, min_periods=12).std())
     df['TURNOVER'] = np.log(df['monthly_dollar_vol'].clip(lower=1))
 
-    # Growth
+    # MARKNADSRISK (beta) & FORETAGSRISK (idiosyncratic vol)
+    # 36-month rolling CAPM regression per stock
+    BETA_WINDOW = 36
+    print("  Computing BETA/IVOL (36-month rolling)...")
+
+    def _beta_ivol(g):
+        g = g.sort_values('date').reset_index(drop=True)
+        n = len(g)
+        beta_arr = np.full(n, np.nan)
+        ivol_arr = np.full(n, np.nan)
+        ret_v = g['ret'].values
+        mkt_v = g['mkt_ret'].values
+        for i in range(BETA_WINDOW, n):
+            y = ret_v[i - BETA_WINDOW:i]
+            x = mkt_v[i - BETA_WINDOW:i]
+            mask = np.isfinite(y) & np.isfinite(x)
+            if mask.sum() < 20:
+                continue
+            yc, xc = y[mask], x[mask]
+            cov_mat = np.cov(xc, yc, ddof=1)
+            var_x = cov_mat[0, 0]
+            if var_x > 1e-12:
+                b = cov_mat[0, 1] / var_x
+                a = yc.mean() - b * xc.mean()
+                resid = yc - a - b * xc
+                beta_arr[i] = b
+                ivol_arr[i] = np.std(resid, ddof=1)
+        g['MARKNADSRISK'] = beta_arr
+        g['FORETAGSRISK'] = ivol_arr
+        return g[['MARKNADSRISK', 'FORETAGSRISK']]
+
+    beta_res = df.groupby('stock_id', group_keys=False).apply(_beta_ivol)
+    df['MARKNADSRISK'] = beta_res['MARKNADSRISK'].values
+    df['FORETAGSRISK'] = beta_res['FORETAGSRISK'].values
+
+    # Growth: EBIT growth year-over-year
+    df['_ebit_lag12'] = df.groupby('stock_id')['ebit'].shift(12)
+    df['GROWTH'] = ((df['ebit'] - df['_ebit_lag12'])
+                    / df['_ebit_lag12'].abs().replace(0, np.nan)).clip(-5, 5)
+    df.drop(columns=['_ebit_lag12'], inplace=True)
+
+    # CAPALLOC: yearly change in shares outstanding
+    df['_shrout_lag12'] = df.groupby('stock_id')['SHROUT'].shift(12)
+    df['CAPALLOC'] = ((df['SHROUT'] - df['_shrout_lag12'])
+                      / df['_shrout_lag12'].abs().replace(0, np.nan)).clip(-5, 5)
+    df.drop(columns=['_shrout_lag12'], inplace=True)
+
+    # Growth (asset growth)
     df['_atq_lag12'] = df.groupby('stock_id')['total_assets'].shift(12)
     df['ASSET_GROWTH'] = ((df['total_assets'] - df['_atq_lag12'])
                           / df['_atq_lag12'].abs().replace(0, np.nan)).clip(-5, 5)
@@ -348,7 +399,8 @@ def build_panel(crsp_path, compustat_path,
     # (more robust than fixed ±10 clip — adapts to the cross-section each month)
     winsorize_cols = ['BM', 'EP', 'ROA', 'LEVERAGE', 'GP', 'OP', 'CFP', 'SOLIDITY',
                       'ASSET_GROWTH', 'SALES_GROWTH_YOY', 'MOM12_1', 'MOM6_1',
-                      'REV1', 'VOL12', 'TURNOVER']
+                      'REV1', 'VOL12', 'TURNOVER', 'MARGIN', 'GROWTH',
+                      'MARKNADSRISK', 'FORETAGSRISK', 'CAPALLOC']
     for col in winsorize_cols:
         if col not in df.columns:
             continue
@@ -384,9 +436,11 @@ class ExpandingOOSModel(FactorInvestingModel):
 
     # All stock-level factors we compute
     STOCK_FACTORS = [
-        'BM', 'EP', 'CFP', 'ROA', 'OP', 'GP', 'LEVERAGE', 'SOLIDITY',
-        'LOG_MCAP', 'ASSET_GROWTH', 'SALES_GROWTH_YOY',
+        'BM', 'EP', 'CFP', 'ROA', 'OP', 'GP', 'MARGIN', 'GROWTH',
+        'LEVERAGE', 'SOLIDITY', 'LOG_MCAP',
+        'ASSET_GROWTH', 'SALES_GROWTH_YOY',
         'MOM12_1', 'MOM6_1', 'REV1', 'VOL12', 'TURNOVER',
+        'MARKNADSRISK', 'FORETAGSRISK', 'CAPALLOC',
     ]
     MACRO_FACTORS = [
         'inflation_yoy', 'rate_change', 'term_spread',
@@ -525,40 +579,49 @@ class ExpandingOOSModel(FactorInvestingModel):
         features = [f for f in features if coverage[f] >= 0.30]
         print(f"  Features (≥30% coverage): {len(features)}")
 
-        # Define train / val / live periods
+        # Define train / live periods
+        # If val_months=0, the entire OOS period is treated as "live"
         months = sorted(df['date'].unique())
         n = len(months)
         live_idx = max(n - live_months, 0)
-        val_idx = max(live_idx - val_months, 24)  # need at least 24 months for training
+
+        if val_months > 0:
+            val_idx = max(live_idx - val_months, 24)
+        else:
+            val_idx = live_idx  # No validation period
 
         train_end = months[val_idx - 1]
-        val_end = months[live_idx - 1] if live_idx > 0 else months[-1]
 
         print(f"\n  TRAIN:      → {pd.Timestamp(train_end):%Y-%m}  ({val_idx} months)")
-        print(f"  VALIDATION: → {pd.Timestamp(val_end):%Y-%m}  ({live_idx - val_idx} months)")
+        if val_months > 0:
+            val_end = months[live_idx - 1] if live_idx > 0 else months[-1]
+            print(f"  VALIDATION: → {pd.Timestamp(val_end):%Y-%m}  ({live_idx - val_idx} months)")
+        else:
+            val_end = train_end  # No validation
         print(f"  LIVE:       → {pd.Timestamp(months[-1]):%Y-%m}  ({n - live_idx} months)")
 
         # Run predictions
         self._train_stats = []
         self._coef_history = []
 
-        val_months_list = [m for m in months if train_end < m <= val_end]
+        self._oos_results = {}
+
+        if val_months > 0:
+            val_months_list = [m for m in months if train_end < m <= val_end]
+            print(f"\n  ── VALIDATION ({reg_type.upper()}) ──")
+            val_preds = self._predict_period(df, features, val_months_list, rebal_months, fit_fn, 'val')
+            if val_preds:
+                self._oos_results['val'] = pd.concat(val_preds, ignore_index=True)
+                print(f"  VAL: {len(self._oos_results['val']):,} predictions, "
+                      f"{self._oos_results['val']['date'].nunique()} months")
+
         live_months_list = [m for m in months if m > val_end]
-
-        print(f"\n  ── VALIDATION ({reg_type.upper()}) ──")
-        val_preds = self._predict_period(df, features, val_months_list, rebal_months, fit_fn, 'val')
-
         print(f"\n  ── LIVE ({reg_type.upper()}) ──")
         live_preds = self._predict_period(df, features, live_months_list, rebal_months, fit_fn, 'live')
-
-        # Compile results
-        self._oos_results = {}
-        for label, preds in [('val', val_preds), ('live', live_preds)]:
-            if preds:
-                compiled = pd.concat(preds, ignore_index=True)
-                self._oos_results[label] = compiled
-                print(f"  {label.upper()}: {len(compiled):,} predictions, "
-                      f"{compiled['date'].nunique()} months")
+        if live_preds:
+            self._oos_results['live'] = pd.concat(live_preds, ignore_index=True)
+            print(f"  LIVE: {len(self._oos_results['live']):,} predictions, "
+                  f"{self._oos_results['live']['date'].nunique()} months")
 
         self._features = features
         self._oos_df = df
