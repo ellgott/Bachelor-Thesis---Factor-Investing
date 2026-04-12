@@ -40,11 +40,10 @@ FACTOR_GROUPS = {
     'MOMENTUM':  ['MOM12_1', 'MOM6_1'],                         # Past winners
     'QUALITY':   ['ROA', 'OP', 'GP'],                            # Profitability (3 distinct measures)                         # Financial + market risk (no overlap)
     'SIZE':      ['LOG_MCAP'],                                   # Market cap
-    'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH'], # Asset + sales + earnings growth
+    'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC'], # Asset + sales + earnings growth
     'REVERSAL':  ['REV1'],                                       # Short-term reversal
     'LIQUIDITY': ['TURNOVER'],                                   # Trading activity
     'RISK':      ['LEVERAGE', 'VOL12'],
-    'CAPALLOC':  ['CAPALLOC']
                                           
 }
 
