@@ -9,32 +9,36 @@ from V3.class_V3 import FactorInvestingModel
 from define_test import runModelTesting
 
 
-experiment_name = 'Testkörning'
+experiment_name = 'Slutliga Tester'
 
 parameters = Parametrar.all()
+parameters = [Parametrar.EP, Parametrar.LOG_MCAP, Parametrar.CFP, Parametrar.MOM6_1, Parametrar.MOM12_1,
+               Parametrar.VOL12, Parametrar.REV1, Parametrar.GP, Parametrar.SOLIDITY, Parametrar.ROA,
+               Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP]
                   
-reg = regressionType.Ridge # Välj regressionsmetod
+#regs = [regressionType.OLS, regressionType.Ridge, regressionType.Lasso, regressionType.ElasticNet] # Välj regressionsmetod
+reg = regressionType.NeuralNetwork
 
 train_spans = [['2005-01', '2007-12'], ['2008-01', '2011-12'], ['2012-01', '2015-12'], ['2016-01', '2019-12'], ['2020-01', '2022-12']]
 test_spans = [['2008-01', '2010-12'], ['2012-01', '2014-12'], ['2016-01', '2018-12'], ['2020-01', '2021-12'], ['2023-01', '2025-12']]
-#train_span = ['2005-01', '2007-12']
-#test_span = ['2008-01', '2010-12']
+
 
 dt = 12
 
-layers_list = [(10,10), (20,20), (30,30)]# Välj lager om kör Neural Networks, annars layers = None
+layers_list = [(100,100), (20,20,20)]# Välj lager om kör Neural Networks, annars layers = None
 
-layers = 1
-           
+
 # Bygg matriser
 Model = FactorInvestingModel()
-
 
 for test_span, train_span in zip(test_spans, train_spans):
 
     Model.chooseParameters(parameters, train_span, dt)
     Model.buildFloatMatrice()
-    runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers)
+
+    for layers in layers_list:
+
+        runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers)
 
 
 
