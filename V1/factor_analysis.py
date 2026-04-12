@@ -36,23 +36,23 @@ warnings.filterwarnings("ignore")
 # The composite is the equal-weighted average of the z-scored components.
 
 FACTOR_GROUPS = {
-    'VALUE':     ['BM', 'EP', 'CFP'],                                       # Price vs fundamentals
-    'MOMENTUM':  ['MOM12_1', 'MOM6_1'],                                      # Past winners
-    'QUALITY':   ['ROA', 'OP', 'GP', 'MARGIN'],                              # Profitability
-    'RISK':      ['LEVERAGE', 'VOL12', 'MARKNADSRISK', 'FORETAGSRISK', 'SOLIDITY'],  # All risk
-    'SIZE':      ['LOG_MCAP'],                                               # Market cap
-    'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC'], # Expansion + investment
-    'REVERSAL':  ['REV1'],                                                   # Short-term reversal
-    'LIQUIDITY': ['TURNOVER'],                                               # Trading activity
+    'VALUE':     ['BM', 'EP', 'CFP'],                          # Price vs fundamentals
+    'MOMENTUM':  ['MOM12_1', 'MOM6_1'],                         # Past winners
+    'QUALITY':   ['ROA', 'OP', 'GP'],                            # Profitability (3 distinct measures)
+    'RISK':      ['LEVERAGE', 'VOL12'],                          # Financial + market risk (no overlap)
+    'SIZE':      ['LOG_MCAP'],                                   # Market cap
+    'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH'], # Asset + sales + earnings growth
+    'REVERSAL':  ['REV1'],                                       # Short-term reversal
+    'LIQUIDITY': ['TURNOVER'],                                   # Trading activity
+    'BETA':      ['MARKNADSRISK'],                               # Systematic market exposure
+    'CAPALLOC':  ['CAPALLOC'],                                   # Share issuance/buyback
 }
 
 SIGN_FLIP = {
     'LEVERAGE': -1,
     'VOL12': -1,
-    'FORETAGSRISK': -1,
-    'SOLIDITY': 1,          # Higher solidity = less risk = better (no flip needed)
     'LOG_MCAP': -1,
-    'CAPALLOC': -1,         # Share issuance dilutes → flip
+    'CAPALLOC': -1,         # Issuance dilutes → flip
 }
 
 
