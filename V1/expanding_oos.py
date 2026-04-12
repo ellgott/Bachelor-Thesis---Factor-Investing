@@ -318,6 +318,10 @@ def build_panel(crsp_path, compustat_path,
     if 'oper_cashflow' in df.columns:
         df['CFP'] = df['oper_cashflow'] / df['market_cap']
 
+    # Margin: EBIT / revenue
+    df['MARGIN'] = df['ebit'] / df['revenue']
+    df.loc[df['revenue'].abs() < 1e-6, 'MARGIN'] = np.nan
+
     # Risk / structure
     total_debt = df['debt_short'].fillna(0) + df['debt_long'].fillna(0)
     df['LEVERAGE'] = total_debt / df['book_equity']
@@ -332,7 +336,54 @@ def build_panel(crsp_path, compustat_path,
         lambda x: x.rolling(12, min_periods=12).std())
     df['TURNOVER'] = np.log(df['monthly_dollar_vol'].clip(lower=1))
 
-    # Growth
+    # MARKNADSRISK (beta) & FORETAGSRISK (idiosyncratic vol)
+    # 36-month rolling CAPM regression per stock
+    BETA_WINDOW = 36
+    print("  Computing BETA/IVOL (36-month rolling)...")
+
+    def _beta_ivol(g):
+        g = g.sort_values('date').reset_index(drop=True)
+        n = len(g)
+        beta_arr = np.full(n, np.nan)
+        ivol_arr = np.full(n, np.nan)
+        ret_v = g['ret'].values
+        mkt_v = g['mkt_ret'].values
+        for i in range(BETA_WINDOW, n):
+            y = ret_v[i - BETA_WINDOW:i]
+            x = mkt_v[i - BETA_WINDOW:i]
+            mask = np.isfinite(y) & np.isfinite(x)
+            if mask.sum() < 20:
+                continue
+            yc, xc = y[mask], x[mask]
+            cov_mat = np.cov(xc, yc, ddof=1)
+            var_x = cov_mat[0, 0]
+            if var_x > 1e-12:
+                b = cov_mat[0, 1] / var_x
+                a = yc.mean() - b * xc.mean()
+                resid = yc - a - b * xc
+                beta_arr[i] = b
+                ivol_arr[i] = np.std(resid, ddof=1)
+        g['MARKNADSRISK'] = beta_arr
+        g['FORETAGSRISK'] = ivol_arr
+        return g[['MARKNADSRISK', 'FORETAGSRISK']]
+
+    beta_res = df.groupby('stock_id', group_keys=False).apply(_beta_ivol)
+    df['MARKNADSRISK'] = beta_res['MARKNADSRISK'].values
+    df['FORETAGSRISK'] = beta_res['FORETAGSRISK'].values
+
+    # Growth: EBIT growth year-over-year
+    df['_ebit_lag12'] = df.groupby('stock_id')['ebit'].shift(12)
+    df['GROWTH'] = ((df['ebit'] - df['_ebit_lag12'])
+                    / df['_ebit_lag12'].abs().replace(0, np.nan)).clip(-5, 5)
+    df.drop(columns=['_ebit_lag12'], inplace=True)
+
+    # CAPALLOC: yearly change in shares outstanding
+    df['_shrout_lag12'] = df.groupby('stock_id')['SHROUT'].shift(12)
+    df['CAPALLOC'] = ((df['SHROUT'] - df['_shrout_lag12'])
+                      / df['_shrout_lag12'].abs().replace(0, np.nan)).clip(-5, 5)
+    df.drop(columns=['_shrout_lag12'], inplace=True)
+
+    # Growth (asset growth)
     df['_atq_lag12'] = df.groupby('stock_id')['total_assets'].shift(12)
     df['ASSET_GROWTH'] = ((df['total_assets'] - df['_atq_lag12'])
                           / df['_atq_lag12'].abs().replace(0, np.nan)).clip(-5, 5)
@@ -348,7 +399,8 @@ def build_panel(crsp_path, compustat_path,
     # (more robust than fixed ±10 clip — adapts to the cross-section each month)
     winsorize_cols = ['BM', 'EP', 'ROA', 'LEVERAGE', 'GP', 'OP', 'CFP', 'SOLIDITY',
                       'ASSET_GROWTH', 'SALES_GROWTH_YOY', 'MOM12_1', 'MOM6_1',
-                      'REV1', 'VOL12', 'TURNOVER']
+                      'REV1', 'VOL12', 'TURNOVER', 'MARGIN', 'GROWTH',
+                      'MARKNADSRISK', 'FORETAGSRISK', 'CAPALLOC']
     for col in winsorize_cols:
         if col not in df.columns:
             continue
@@ -384,9 +436,11 @@ class ExpandingOOSModel(FactorInvestingModel):
 
     # All stock-level factors we compute
     STOCK_FACTORS = [
-        'BM', 'EP', 'CFP', 'ROA', 'OP', 'GP', 'LEVERAGE', 'SOLIDITY',
-        'LOG_MCAP', 'ASSET_GROWTH', 'SALES_GROWTH_YOY',
+        'BM', 'EP', 'CFP', 'ROA', 'OP', 'GP', 'MARGIN', 'GROWTH',
+        'LEVERAGE', 'SOLIDITY', 'LOG_MCAP',
+        'ASSET_GROWTH', 'SALES_GROWTH_YOY',
         'MOM12_1', 'MOM6_1', 'REV1', 'VOL12', 'TURNOVER',
+        'MARKNADSRISK', 'FORETAGSRISK', 'CAPALLOC',
     ]
     MACRO_FACTORS = [
         'inflation_yoy', 'rate_change', 'term_spread',
