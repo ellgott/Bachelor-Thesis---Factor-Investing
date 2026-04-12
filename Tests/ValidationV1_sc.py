@@ -399,8 +399,8 @@ def run_all_validation(y_true_price, y_pred_price, y_true_return, y_pred_return,
     eval_df = build_eval_df(y_true_price, y_pred_price, y_true_return, y_pred_return, meta_val)
 
     reg_metrics = compute_regression_metrics(
-        y_true=eval_df["y_true_price"],
-        y_pred=eval_df["y_pred_price"],
+        y_true=eval_df["ret_true"],
+        y_pred=eval_df["ret_pred"],
         k=k
     )
 

@@ -48,9 +48,9 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
                   'Months predicted ahead': dt,
                   'Regression type': reg_name,
                   'Test dates': test_span,
-                  'Training parameters': parameters,
+                  'Training parameters': [str(parameter) for parameter in parameters],
                   'Datapoints used in training': Model.data_points,
-                  'Hidden layers': num_layers
+                  'Hidden layers': layers
     }
 
     mlflow.set_experiment(experiment_name) # Skapar ett experiment med rubrik
@@ -60,7 +60,7 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
         for key, param in training_specifications.items(): # Lägger till alla parametrar i experimentet
             mlflow.log_param(key, param)
 
-        mlflow.set_tag(reg_name, dt) # Lägger till egna tags om man vill
+        mlflow.set_tag(reg_name, dt, test_span[0]) # Lägger till egna tags om man vill
 
         for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
             mlflow.log_metric(test, result)
