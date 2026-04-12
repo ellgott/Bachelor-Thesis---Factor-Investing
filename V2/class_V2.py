@@ -13,7 +13,7 @@ class FactorInvestingModel():
 
         print("CLASS FILE:", __file__)
 
-        file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb_v1.parquet"
+        file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb.parquet"
 
         self.df = pd.read_parquet(file).copy() # Kopierar df för att inte ändra originalet
 

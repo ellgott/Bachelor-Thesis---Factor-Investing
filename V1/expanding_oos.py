@@ -1151,8 +1151,8 @@ class ExpandingOOSModel(FactorInvestingModel):
         self.plot_diagnostics()
 
         # 7. Factor analysis
-        self.feature_importance(top_n=50)
-        self.univariate_ic(top_n=50)
+        self.feature_importance(top_n=100)
+        self.univariate_ic(top_n=100)
 
     # ───────────────────────────────────────────────────────────
     # COMPARE ALL REGRESSION TYPES

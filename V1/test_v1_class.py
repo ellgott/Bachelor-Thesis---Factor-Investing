@@ -25,11 +25,43 @@ class FactorInvestingModel():
     def __init__(self):
 
         BASE_DIR = Path(__file__).resolve().parent.parent # Hämta data ur mappen Data/ och sätter home-directory till föregående mapp
-        
+        parquet_file = BASE_DIR / "Data" / "Dataframes" / "merged_df_with_z_vb_v2.parquet"
         file = BASE_DIR / "Data" / "MergedData" / "merged_dic_1.js"
 
-        with open(file, "r", encoding="utf-8") as f:
-            self.file = json.load(f)
+        if parquet_file.exists():
+            df = pd.read_parquet(parquet_file)
+
+            if "date" not in df.columns and "datadate" in df.columns:
+                df = df.rename(columns={"datadate": "date"})
+
+            id_col = None
+            for candidate in ["PERMNO", "permno", "GVKEY", "gvkey", "TICKER", "ticker"]:
+                if candidate in df.columns:
+                    id_col = candidate
+                    break
+
+            if id_col is None:
+                raise ValueError(
+                    "Could not find company id column in parquet file. "
+                    "Expected e.g. PERMNO, GVKEY, company, or TICKER."
+                )
+
+            if "date" not in df.columns:
+                raise ValueError("Could not find date column in parquet file.")
+
+            df = df.sort_values([id_col, "date"]).reset_index(drop=True)
+
+            self.file = {}
+            for company_id, group in df.groupby(id_col, sort=False):
+                company_dict = {}
+                for col in group.columns:
+                    if col == id_col:
+                        continue
+                    company_dict[col] = group[col].tolist()
+                self.file[str(company_id)] = company_dict
+        else:
+            with open(file, "r", encoding="utf-8") as f:
+                self.file = json.load(f)
 
         self.parametres = ['EXCHCD','SICCD','NCUSIP','TICKER'] # Dessa sätts som standard om ingenting annat anges
         self.time_span = ['2017-01-31', '2023-02-28'] 
