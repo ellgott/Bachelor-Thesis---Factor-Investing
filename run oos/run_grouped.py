@@ -20,7 +20,7 @@ run_grouped_pipeline(
     vvix_path="Data/vvix.csv",
     fg_path="Data/fear-greed-index.csv",
     dt=3,
-    reg_type='elasticnet',
+    reg_type='ridge',
     val_months=60,
     live_months=60,
     rebal_months=3,
