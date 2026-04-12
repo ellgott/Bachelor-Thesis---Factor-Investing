@@ -13,7 +13,7 @@ experiment_name = 'Testkörning'
 
 parameters = Parametrar.all()
                   
-reg = regressionType.OLS # Välj regressionsmetod
+reg = regressionType.Ridge # Välj regressionsmetod
 
 train_spans = [['2005-01', '2007-12'], ['2008-01', '2011-12'], ['2012-01', '2015-12'], ['2016-01', '2019-12'], ['2020-01', '2022-12']]
 test_spans = [['2008-01', '2010-12'], ['2012-01', '2014-12'], ['2016-01', '2018-12'], ['2020-01', '2021-12'], ['2023-01', '2025-12']]
