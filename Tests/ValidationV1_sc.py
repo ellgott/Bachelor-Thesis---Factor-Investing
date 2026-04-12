@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
+from scipy.stats import spearmanr
 
 def build_eval_df(y_true_price, y_pred_price, y_true_return, y_pred_return, meta_val):
 
@@ -245,20 +246,27 @@ def compute_turnover(eval_df, top_n=10, bottom_n=10):
 
 
 
-
-def compute_portfolio_metrics(portfolio_df, return_col="long_short_ret", periods_per_year=12, turnover=np.nan):
+def compute_portfolio_metrics(
+    portfolio_df,
+    return_col="long_short_ret",
+    dt_months=1,
+    turnover=np.nan
+):
     """
-    Beräknar portföljmått från en serie månatliga portföljreturer.
+    Beräknar portföljmått från en serie portföljreturer.
 
     Args:
         portfolio_df: DataFrame från build_portfolio_returns()
         return_col: vilken returkolumn som ska utvärderas
-        periods_per_year: 12 för månadsdata
+        dt_months: hur många månader varje return avser (prediktionshorisont)
         turnover: turnover-värde, om redan beräknat
 
     Returns:
         dict
     """
+    if dt_months <= 0:
+        raise ValueError("dt_months must be > 0.")
+
     if portfolio_df is None or len(portfolio_df) == 0:
         return {
             "Ann_Return": np.nan,
@@ -269,6 +277,9 @@ def compute_portfolio_metrics(portfolio_df, return_col="long_short_ret", periods
             "Turnover": turnover,
             "Months": 0
         }
+
+    if return_col not in portfolio_df.columns:
+        raise ValueError(f"portfolio_df must contain '{return_col}'.")
 
     rets = portfolio_df[return_col].dropna().astype(float)
 
@@ -283,10 +294,20 @@ def compute_portfolio_metrics(portfolio_df, return_col="long_short_ret", periods
             "Months": 0
         }
 
+    periods_per_year = 12 / dt_months
+
     mean_ret = rets.mean()
     vol = rets.std(ddof=1)
 
-    ann_return = (1 + mean_ret) ** periods_per_year - 1
+    # Geometriskt annualiserad avkastning från faktisk realiserad portföljbana
+    cumulative_return = (1 + rets).prod()
+    n_periods = len(rets)
+
+    if n_periods == 0 or cumulative_return <= 0:
+        ann_return = np.nan
+    else:
+        ann_return = cumulative_return ** (periods_per_year / n_periods) - 1
+
     ann_vol = vol * np.sqrt(periods_per_year)
 
     if pd.isna(vol) or vol == 0:
@@ -310,9 +331,6 @@ def compute_portfolio_metrics(portfolio_df, return_col="long_short_ret", periods
         "Turnover": turnover,
         "Months": len(rets)
     }
-
-
-
 
 
 def make_validation_row(model_name, reg_metrics, ic_metrics, portfolio_metrics):
@@ -347,56 +365,42 @@ def make_validation_row(model_name, reg_metrics, ic_metrics, portfolio_metrics):
     }
 
 
-
-def validate_model(model, X_val, y_val_price, meta_val, model_name="Model", k=None, top_n=10, bottom_n=10):
+def validate_model(
+    model,
+    X_val,
+    y_val_price,
+    y_val_return,
+    meta_val,
+    dt_months,
+    model_name="Model",
+    k=None,
+    top_n=10,
+    bottom_n=10
+):
     """
     Kör full validering för en tränad modell.
+
+    Förutsätter att meta_val innehåller prediktionsmetadata och att
+    y_val_return är faktisk framtida avkastning i decimalform för samma horisont som dt_months.
 
     Returns:
         eval_df, portfolio_df, results_row
     """
     y_pred_price = model.predict(X_val)
 
+    if "prc_t" not in meta_val.columns:
+        raise ValueError("meta_val must contain 'prc_t' to derive predicted returns in validate_model().")
+
+    prc_t = np.asarray(meta_val["prc_t"], dtype=float)
+    y_pred_return = (np.asarray(y_pred_price, dtype=float) - prc_t) / prc_t
+
     eval_df = build_eval_df(
         y_true_price=y_val_price,
         y_pred_price=y_pred_price,
+        y_true_return=y_val_return,
+        y_pred_return=y_pred_return,
         meta_val=meta_val
     )
-
-    reg_metrics = compute_regression_metrics(
-        y_true=eval_df["y_true_return"],
-        y_pred=eval_df["y_pred_return"],
-        k=k
-    )
-
-    ic_metrics = compute_ic_metrics(eval_df)
-
-    portfolio_df = build_portfolio_returns(eval_df, top_n=top_n, bottom_n=bottom_n)
-    turnover_val = compute_turnover(eval_df, top_n=top_n, bottom_n=bottom_n)
-
-    portfolio_metrics = compute_portfolio_metrics(
-        portfolio_df,
-        return_col="long_short_ret",
-        periods_per_year=12,
-        turnover=turnover_val
-    )
-
-    results_row = make_validation_row(
-        model_name=model_name,
-        reg_metrics=reg_metrics,
-        ic_metrics=ic_metrics,
-        portfolio_metrics=portfolio_metrics
-    )
-
-    return eval_df, portfolio_df, results_row
-
-
-def run_all_validation(y_true_price, y_pred_price, y_true_return, y_pred_return, meta_val, k=None, top_n=10, bottom_n=10):
-
-    if len(y_true_price) != len(y_pred_price) or len(y_true_price) != len(meta_val):
-        raise ValueError("Input lengths must match.")
-
-    eval_df = build_eval_df(y_true_price, y_pred_price, y_true_return, y_pred_return, meta_val)
 
     reg_metrics = compute_regression_metrics(
         y_true=eval_df["y_true_price"],
@@ -421,7 +425,80 @@ def run_all_validation(y_true_price, y_pred_price, y_true_return, y_pred_return,
     portfolio_metrics = compute_portfolio_metrics(
         portfolio_df,
         return_col="long_short_ret",
-        periods_per_year=12,
+        dt_months=dt_months,
+        turnover=turnover_val
+    )
+
+    results_row = make_validation_row(
+        model_name=model_name,
+        reg_metrics=reg_metrics,
+        ic_metrics=ic_metrics,
+        portfolio_metrics=portfolio_metrics
+    )
+
+    return eval_df, portfolio_df, results_row
+
+
+def run_all_validation(
+    y_true_price,
+    y_pred_price,
+    y_true_return,
+    y_pred_return,
+    meta_val,
+    dt_months,
+    k=None,
+    top_n=10,
+    bottom_n=10
+):
+    """
+    Kör hela valideringspipen när true/pred redan finns framräknade.
+
+    Args:
+        y_true_price: faktiska framtida priser
+        y_pred_price: predikterade framtida priser
+        y_true_return: faktiska framtida returns i decimalform
+        y_pred_return: predikterade framtida returns i decimalform
+        meta_val: metadata per observation
+        dt_months: prediktionshorisont i månader
+    """
+    if len(y_true_price) != len(y_pred_price) or len(y_true_price) != len(meta_val):
+        raise ValueError("Input lengths must match.")
+
+    if len(y_true_return) != len(y_pred_return) or len(y_true_return) != len(y_true_price):
+        raise ValueError("Return lengths must match price lengths.")
+
+    eval_df = build_eval_df(
+        y_true_price=y_true_price,
+        y_pred_price=y_pred_price,
+        y_true_return=y_true_return,
+        y_pred_return=y_pred_return,
+        meta_val=meta_val
+    )
+
+    reg_metrics = compute_regression_metrics(
+        y_true=eval_df["y_true_price"],
+        y_pred=eval_df["y_pred_price"],
+        k=k
+    )
+
+    ic_metrics = compute_ic_metrics(eval_df)
+
+    portfolio_df = build_portfolio_returns(
+        eval_df,
+        top_n=top_n,
+        bottom_n=bottom_n
+    )
+
+    turnover_val = compute_turnover(
+        eval_df,
+        top_n=top_n,
+        bottom_n=bottom_n
+    )
+
+    portfolio_metrics = compute_portfolio_metrics(
+        portfolio_df,
+        return_col="long_short_ret",
+        dt_months=dt_months,
         turnover=turnover_val
     )
 
@@ -433,22 +510,28 @@ def run_all_validation(y_true_price, y_pred_price, y_true_return, y_pred_return,
         "portfolio_metrics": portfolio_metrics
     }
 
+
 def extract_regression_table(results_df):
     cols = ["Model", "MSE", "RMSE", "MAE", "R2", "Adj_R2"]
     return results_df[cols].copy()
+
 
 def extract_ic_table(results_df):
     cols = ["Model", "Mean_IC", "IC_Std", "IC_IR", "Pct_Positive_IC", "IC_Months"]
     return results_df[cols].copy()
 
+
 def extract_portfolio_table(results_df):
-    cols = ["Model", "Ann_Return", "Volatility", "Sharpe", "Max_Drawdown", "Hit_Rate", "Turnover", "Portfolio_Months"]
+    cols = [
+        "Model",
+        "Ann_Return",
+        "Volatility",
+        "Sharpe",
+        "Max_Drawdown",
+        "Hit_Rate",
+        "Turnover",
+        "Portfolio_Months"
+    ]
     return results_df[cols].copy()
 
-
-
-
-
-
-
-
+    
