@@ -44,6 +44,7 @@ FACTOR_GROUPS = {
     'REVERSAL':  ['REV1'],                                       # Short-term reversal
     'LIQUIDITY': ['TURNOVER'],                                   # Trading activity
     'RISK':      ['LEVERAGE', 'VOL12'],
+    'CAPALLOC':  ['CAPALLOC']
                                           
 }
 
