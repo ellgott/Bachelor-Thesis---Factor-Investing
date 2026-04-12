@@ -43,7 +43,7 @@ FACTOR_GROUPS = {
     'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH'], # Asset + sales + earnings growth
     'REVERSAL':  ['REV1'],                                       # Short-term reversal
     'LIQUIDITY': ['TURNOVER'],                                   # Trading activity
-    'RISK':      ['LEVERAGE', 'FÖRETAGSRISK'],
+    'RISK':      ['LEVERAGE', 'FORETAGSRISK'],
     'CAPALLOC':  ['CAPALLOC']
                                           
 }
