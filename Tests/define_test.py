@@ -10,7 +10,7 @@ from V2.class_V2 import FactorInvestingModel
 
 def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers=None):
 
-    mlflow.set_tracking_uri("sqlite:///mlflow.db")
+    mlflow.set_tracking_uri("sqlite:///C:/Users/eliza/Desktop/Kandidatarbetet/Tests/mlflow.db")
 
     reg_name = reg.value
 

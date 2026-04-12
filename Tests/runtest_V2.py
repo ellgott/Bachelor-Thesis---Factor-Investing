@@ -13,7 +13,10 @@ experiment_name = 'V2 Test'
 parameters = [ # Välj paramterar
     Parametrar.MOM12_1.value,
     Parametrar.VOL12.value,
-    Parametrar.ROA.value
+    Parametrar.ROA.value, 
+    Parametrar.EP.value,
+    Parametrar.BM.value,
+    Parametrar.MOM6_1.value
 ]
                   
 reg = regressionType.Ridge # Välj regressionsmetod
