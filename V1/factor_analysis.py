@@ -36,23 +36,27 @@ warnings.filterwarnings("ignore")
 # The composite is the equal-weighted average of the z-scored components.
 
 FACTOR_GROUPS = {
-    'VALUE':     ['BM', 'EP', 'CFP'],           # Price relative to fundamentals
-    'MOMENTUM':  ['MOM12_1', 'MOM6_1'],          # Past winners keep winning
-    'QUALITY':   ['ROA', 'OP', 'GP'],            # Profitability measures
-    'RISK':      ['LEVERAGE', 'VOL12'],          # Financial and market risk
-    'SIZE':      ['LOG_MCAP'],                   # Market capitalization (single)
-    'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY'],  # Expansion rate
-    'REVERSAL':  ['REV1'],                       # Short-term reversal (single)
-    'LIQUIDITY': ['TURNOVER'],                   # Trading activity (single)
+    'VALUE':     ['BM', 'EP', 'CFP'],                    # Price relative to fundamentals
+    'MOMENTUM':  ['MOM12_1', 'MOM6_1'],                   # Past winners keep winning
+    'QUALITY':   ['ROA', 'OP', 'GP', 'MARGIN'],           # Profitability measures
+    'RISK':      ['LEVERAGE', 'VOL12', 'MARKNADSRISK', 'FORETAGSRISK'],  # All risk measures
+    'SIZE':      ['LOG_MCAP'],                            # Market capitalisation
+    'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH'],  # Expansion + EBIT growth
+    'REVERSAL':  ['REV1'],                                # Short-term reversal
+    'LIQUIDITY': ['TURNOVER'],                            # Trading activity
+    'CAPALLOC':  ['CAPALLOC'],                            # Share issuance/buyback
+    'SOLIDITY':  ['SOLIDITY'],                            # Equity / assets
 }
 
 # Sign corrections: some factors have inverted meaning.
 # Negative sign = higher value means LOWER expected return.
 # We flip these so all groups point in the same direction (higher = better).
 SIGN_FLIP = {
-    'LEVERAGE': -1,     # More leverage → more risk → flip
-    'VOL12': -1,        # Higher volatility → more risk → flip
-    'LOG_MCAP': -1,     # Smaller stocks outperform → flip
+    'LEVERAGE': -1,       # More leverage → more risk → flip
+    'VOL12': -1,          # Higher volatility → more risk → flip
+    'FORETAGSRISK': -1,   # Higher idiosyncratic vol → more risk → flip
+    'LOG_MCAP': -1,       # Smaller stocks outperform → flip
+    'CAPALLOC': -1,       # Share issuance dilutes → flip (buybacks are positive)
 }
 
 
