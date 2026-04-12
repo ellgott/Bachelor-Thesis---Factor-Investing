@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet
 from sklearn.neural_network import MLPRegressor
+
 import warnings
 
 warnings.filterwarnings("ignore")
@@ -30,6 +31,7 @@ class FactorInvestingModel():
         format="%Y-%m",
         errors="coerce"
         )
+
 
         print("After datetime conversion:")
         print(self.df[self.date_col].head())
@@ -117,9 +119,11 @@ class FactorInvestingModel():
 
         """Bygger matriser med alla valda parametrar i det valda tidsspannet"""
 
+        self.df = self.df.sort_values([self.id_col, self.date_col])
+
         columns = []
         y = []
-        y_price = []
+        total_growth = []
         meta = [] # Metadata som sparas för varje rad i X och y, kan användas för att analysera resultaten senare
 
         if test==False:
@@ -130,6 +134,20 @@ class FactorInvestingModel():
             (start_year, start_month), (end_year, end_month) = self.test_span
             start_date = pd.Timestamp(start_year, start_month, 1)
             end_date = pd.Timestamp(end_year, end_month, 1) + pd.offsets.MonthEnd(0)
+
+        # Testar att lägga till medelutveckling av alla företag
+        self.df['PRC_ahead'] = self.df.groupby(self.id_col)['PRC'].shift(-self.dt)
+
+        # beräkna avkastning
+        self.df['Return_ahead'] = self.df['PRC_ahead'] / self.df['PRC'] - 1
+
+        # ta bort rader där vi saknar framtida värde
+        self.df = self.df.dropna(subset=['Return_ahead'])
+
+        # medel per datum
+        self.df['Mean_return_ahead'] = self.df.groupby('date')['Return_ahead'].transform('mean')
+
+        self.df['Excess_return'] = self.df['Return_ahead'] - self.df['Mean_return_ahead']
 
         print("Parameters:", self.parameters)
         print("time_span:", self.time_span)
@@ -149,6 +167,7 @@ class FactorInvestingModel():
             company = company.reset_index(drop=True) # Gör om index så att det går från 0 till n-1 för varje företag
             dates = company[self.date_col].to_numpy()
             prc = pd.to_numeric(company['PRC'], errors='coerce').to_numpy() # Gör om PRC-kolumnen till numerisk, icke-konverterbara värden blir NaN
+            excess_return = pd.to_numeric(company['Excess_return'], errors='coerce').to_numpy()
 
             param_arrays = {param: pd.to_numeric(company[param], errors="coerce").to_numpy() for param in self.parameters if param in company.columns} # Gör om alla valda parametrar till numeriska arrayer, icke-konverterbara värden blir NaN
             
@@ -176,6 +195,8 @@ class FactorInvestingModel():
                 prc_t = prc[i]
                 prc_f = prc[j]
 
+                return_ahead = excess_return[i]
+
                 if not np.isfinite(prc_t) or not np.isfinite(prc_f):
                     skipped_bad_price += 1
                     continue
@@ -200,7 +221,8 @@ class FactorInvestingModel():
 
                 if add:
                     columns.append(row)
-                    y.append(prc_f / prc_t - 1.0)
+                    y.append(return_ahead)
+                    total_growth.append(prc_f/prc_t -1)
 
                     # Sparar metadata för varje rad i X och y, kan användas för att analysera resultaten senare
                     meta.append({
@@ -223,6 +245,7 @@ class FactorInvestingModel():
             
         self.X = np.asarray(columns, dtype=float)
         self.y = np.asarray(y, dtype=float)
+        self.growth = np.asarray(total_growth, dtype=float)
         self.meta = meta
     
 

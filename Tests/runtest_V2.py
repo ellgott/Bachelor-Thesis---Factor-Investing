@@ -8,29 +8,28 @@ from Tests.ValidationV1_sc import *
 from V2.class_V2 import FactorInvestingModel
 from define_test import runModelTesting
 
-experiment_name = 'V2 Test'
 
-parameters = [ # Välj paramterar
-    Parametrar.MOM12_1.value,
-    Parametrar.VOL12.value,
-    Parametrar.ROA.value
-]
+experiment_name = 'Neural Networks Tests 2'
+
+parameters = Parametrar.all()
                   
-reg = regressionType.Ridge # Välj regressionsmetod
+reg = regressionType.OLS # Välj regressionsmetod
 
-train_span = ['2008-01', '2012-01']
-dt = 3
+#train_spans = [['2005-01', '2007-12'], ['2008-01', '2011-12'], ['2012-01', '2015-12'], ['2016-01', '2019-12'], ['2020-01', '2022-12']]
+#test_spans = [['2008-01', '2010-12'], ['2012-01', '2014-12'], ['2016-01', '2018-12'], ['2020-01', '2021-12'], ['2023-01', '2025-12']]
+train_span = ['2005-01', '2007-12']
+test_span = ['2008-01', '2010-12']
 
-layers = None # Välj lager om kör Neural Networks, annars layers = None
+dt = 12
 
+layers_list = [(10,10), (20,20), (30,30)]# Välj lager om kör Neural Networks, annars layers = None
 
+layers = (10,10)
+           
 # Bygg matriser
 Model = FactorInvestingModel()
 Model.chooseParameters(parameters, train_span, dt)
-Model.buildFloatMatrice() 
-
-test_span = ['2012-02', '2014-02']
-
+Model.buildFloatMatrice()
 runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers)
 
 
