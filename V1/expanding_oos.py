@@ -525,40 +525,49 @@ class ExpandingOOSModel(FactorInvestingModel):
         features = [f for f in features if coverage[f] >= 0.30]
         print(f"  Features (≥30% coverage): {len(features)}")
 
-        # Define train / val / live periods
+        # Define train / live periods
+        # If val_months=0, the entire OOS period is treated as "live"
         months = sorted(df['date'].unique())
         n = len(months)
         live_idx = max(n - live_months, 0)
-        val_idx = max(live_idx - val_months, 24)  # need at least 24 months for training
+
+        if val_months > 0:
+            val_idx = max(live_idx - val_months, 24)
+        else:
+            val_idx = live_idx  # No validation period
 
         train_end = months[val_idx - 1]
-        val_end = months[live_idx - 1] if live_idx > 0 else months[-1]
 
         print(f"\n  TRAIN:      → {pd.Timestamp(train_end):%Y-%m}  ({val_idx} months)")
-        print(f"  VALIDATION: → {pd.Timestamp(val_end):%Y-%m}  ({live_idx - val_idx} months)")
+        if val_months > 0:
+            val_end = months[live_idx - 1] if live_idx > 0 else months[-1]
+            print(f"  VALIDATION: → {pd.Timestamp(val_end):%Y-%m}  ({live_idx - val_idx} months)")
+        else:
+            val_end = train_end  # No validation
         print(f"  LIVE:       → {pd.Timestamp(months[-1]):%Y-%m}  ({n - live_idx} months)")
 
         # Run predictions
         self._train_stats = []
         self._coef_history = []
 
-        val_months_list = [m for m in months if train_end < m <= val_end]
+        self._oos_results = {}
+
+        if val_months > 0:
+            val_months_list = [m for m in months if train_end < m <= val_end]
+            print(f"\n  ── VALIDATION ({reg_type.upper()}) ──")
+            val_preds = self._predict_period(df, features, val_months_list, rebal_months, fit_fn, 'val')
+            if val_preds:
+                self._oos_results['val'] = pd.concat(val_preds, ignore_index=True)
+                print(f"  VAL: {len(self._oos_results['val']):,} predictions, "
+                      f"{self._oos_results['val']['date'].nunique()} months")
+
         live_months_list = [m for m in months if m > val_end]
-
-        print(f"\n  ── VALIDATION ({reg_type.upper()}) ──")
-        val_preds = self._predict_period(df, features, val_months_list, rebal_months, fit_fn, 'val')
-
         print(f"\n  ── LIVE ({reg_type.upper()}) ──")
         live_preds = self._predict_period(df, features, live_months_list, rebal_months, fit_fn, 'live')
-
-        # Compile results
-        self._oos_results = {}
-        for label, preds in [('val', val_preds), ('live', live_preds)]:
-            if preds:
-                compiled = pd.concat(preds, ignore_index=True)
-                self._oos_results[label] = compiled
-                print(f"  {label.upper()}: {len(compiled):,} predictions, "
-                      f"{compiled['date'].nunique()} months")
+        if live_preds:
+            self._oos_results['live'] = pd.concat(live_preds, ignore_index=True)
+            print(f"  LIVE: {len(self._oos_results['live']):,} predictions, "
+                  f"{self._oos_results['live']['date'].nunique()} months")
 
         self._features = features
         self._oos_df = df
