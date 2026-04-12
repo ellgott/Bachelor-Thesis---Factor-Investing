@@ -39,13 +39,12 @@ FACTOR_GROUPS = {
     'VALUE':     ['BM', 'EP', 'CFP'],                          # Price vs fundamentals
     'MOMENTUM':  ['MOM12_1', 'MOM6_1'],                         # Past winners
     'QUALITY':   ['ROA', 'OP', 'GP'],                            # Profitability (3 distinct measures)
-    'RISK':      ['LEVERAGE', 'VOL12'],                          # Financial + market risk (no overlap)
+    'RISK':      ['LEVERAGE', 'VOL12', 'MARKNADSRISK'],                          # Financial + market risk (no overlap)
     'SIZE':      ['LOG_MCAP'],                                   # Market cap
     'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH'], # Asset + sales + earnings growth
     'REVERSAL':  ['REV1'],                                       # Short-term reversal
     'LIQUIDITY': ['TURNOVER'],                                   # Trading activity
-    'BETA':      ['MARKNADSRISK'],                               # Systematic market exposure
-    'CAPALLOC':  ['CAPALLOC'],                                   # Share issuance/buyback
+                                          
 }
 
 SIGN_FLIP = {
