@@ -9,36 +9,42 @@ from V3.class_V3 import FactorInvestingModel
 from define_test import runModelTesting
 
 
-experiment_name = 'Slutliga Tester'
+experiment_name = 'Final Tests'
 
-parameters = Parametrar.all()
-#parameters = [Parametrar.EP, Parametrar.LOG_MCAP, Parametrar.CFP, Parametrar.MOM6_1, Parametrar.MOM12_1,
-#               Parametrar.VOL12, Parametrar.REV1, Parametrar.GP, Parametrar.SOLIDITY, Parametrar.ROA,
-#               Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP]
+#parameters = Parametrar.all()
+parameters = [Parametrar.EP, Parametrar.LOG_MCAP, Parametrar.CFP, Parametrar.MOM6_1, Parametrar.MOM12_1,
+               Parametrar.VOL12, Parametrar.REV1, Parametrar.GP, Parametrar.SOLIDITY, Parametrar.ROA,
+               Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP]
                   
-#regs = [regressionType.OLS, regressionType.Ridge, regressionType.Lasso, regressionType.ElasticNet] # Välj regressionsmetod
-reg = regressionType.OLS
 
-train_spans = [['2005-01', '2007-12'], ['2008-01', '2011-12'], ['2012-01', '2015-12'], ['2016-01', '2019-12'], ['2020-01', '2022-12']]
-test_spans = [['2008-01', '2010-12'], ['2012-01', '2014-12'], ['2016-01', '2018-12'], ['2020-01', '2021-12'], ['2023-01', '2025-12']]
+reg_list = [regressionType.OLS, regressionType.Ridge, regressionType.ElasticNet, regressionType.Lasso, regressionType.BayesianRidge]
 
 
-dt = 1
+train_spans = [['2005-01', '2006-01'], ['2006-01', '2008-01'], ['2007-01', '2008-01'], ['2008-01', '2009-01'], ['2009-01', '2010-01'], 
+               ['2010-01', '2011-01'], ['2011-01', '2012-01'], ['2012-01', '2013-01'], ['2013-01', '2014-01'], ['2014-01', '2015-01'],
+               ['2015-01', '2016-01'], ['2016-01', '2017-01'], ['2017-01', '2018-01'], ['2018-01', '2019-01'], ['2019-01', '2020-01'],
+               ['2020-01', '2021-01'], ['2021-01', '2022-01'], ['2022-01', '2023-01'], ['2023-01', '2024-01']]
+test_spans = [['2006-02', '2008-02'], ['2007-02', '2008-02'], ['2008-02', '2009-02'], ['2009-02', '2010-02'], 
+               ['2010-02', '2011-02'], ['2011-02', '2012-02'], ['2012-02', '2013-02'], ['2013-02', '2014-02'], ['2014-02', '2015-02'],
+               ['2015-02', '2016-02'], ['2016-02', '2017-02'], ['2017-02', '2018-02'], ['2018-02', '2019-02'], ['2019-02', '2020-02'],
+               ['2020-02', '2021-02'], ['2021-02', '2022-02'], ['2022-02', '2023-02'], ['2023-02', '2024-02'], ['2024-02', '2025-02']]
+
+dt_list = [1,3,6,9,12]
 
 layers_list = [(100,100), (20,20,20)]# Välj lager om kör Neural Networks, annars layers = None
-layers_list = [0,0]
+layers = 0
 
 # Bygg matriser
 Model = FactorInvestingModel()
 
 for test_span, train_span in zip(test_spans, train_spans):
+    for dt in dt_list:
 
-    Model.chooseParameters(parameters, train_span, dt)
-    Model.buildFloatMatrice()
+        Model.chooseParameters(parameters, train_span, dt)
+        Model.buildFloatMatrice()
 
-    for layers in layers_list:
-
-        runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers)
+        for reg in reg_list:
+            runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers)
 
 
 

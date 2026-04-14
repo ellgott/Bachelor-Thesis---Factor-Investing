@@ -15,9 +15,6 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
 
     reg.run(Model, layers)
 
-
-    months = pd.date_range(start=test_span[0], end=test_span[1], freq='MS')
-
     predicted_return, true_return = Model.makePredAlternative(test_span)
 
     meta_vals = Model.test_meta
@@ -36,13 +33,18 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
     test_results['Covariance'] = np.corrcoef(predicted_return, true_return)[0,1]
     test_results['Mean_overshoot'] = np.sum([p-t for p,t in zip(predicted_return, true_return)])/len(true_return)
 
+    if len(parameters) >= 20:
+        parametrar = 'All'
+    else:
+        parametrar = 'Selected'
     # Logga parametrar och resultat
 
     training_specifications = {'Training dates': train_span, 
+                  'Training Months': Model.trained_months,
                   'Months predicted ahead': dt,
                   'Regression type': reg_name,
                   'Test dates': test_span,
-                  'Training parameters': [str(parameter) for parameter in parameters],
+                  'Training parameters': parametrar,
                   'Datapoints used in training': Model.data_points,
                   'Hidden layers': layers
     }
@@ -55,11 +57,14 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
             mlflow.log_param(key, param)
 
         mlflow.set_tag(reg_name, dt, test_span[0])# Lägger till egna tags om man vill
+        mlflow.set_tag('Kortare tester', dt, test_span[0])
 
         for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
             mlflow.log_metric(test, result)
 
     print("Added in mlflow")
+
+    print(np.corrcoef(predicted_return, true_return))
    
     #plt.plot(np.arange(len(true_return)), true_return, label='True')
     #plt.plot(np.arange(len(true_return)), predicted_return, label='Predicted')

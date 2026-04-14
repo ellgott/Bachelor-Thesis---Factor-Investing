@@ -31,7 +31,7 @@ def compute_regression_metrics(y_true, y_pred, k=None):
     y_pred = np.asarray(y_pred, dtype=float)
 
     n = len(y_true)
-
+    median_rse = np.median([np.sqrt((t-p)**2) for t,p in zip(y_true,y_pred)])
     mse = mean_squared_error(y_true, y_pred)
     rmse = np.sqrt(mse)
     mae = mean_absolute_error(y_true, y_pred)
@@ -43,6 +43,7 @@ def compute_regression_metrics(y_true, y_pred, k=None):
         adj_r2 = np.nan
 
     return {
+        "Median_rse": median_rse,
         "MSE": mse,
         "RMSE": rmse,
         "MAE": mae,
@@ -306,7 +307,7 @@ def compute_portfolio_metrics(
     if n_periods == 0:
         ann_return = np.nan
     elif cumulative_return <= 0: # Skickar tillbaka ett giltigt värde isåfall
-        ann_return = 0
+        ann_return = -1
     else:
         ann_return = cumulative_return ** (periods_per_year / n_periods) - 1
     
