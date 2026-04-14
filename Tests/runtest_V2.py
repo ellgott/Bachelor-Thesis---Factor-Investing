@@ -24,7 +24,7 @@ dt = 12
 
 layers_list = [(10,10), (20,20), (30,30)]# Välj lager om kör Neural Networks, annars layers = None
 
-layers = (10,10)
+layers = 0
            
 # Bygg matriser
 Model = FactorInvestingModel()

@@ -1,8 +1,11 @@
 import pandas as pd
 from pathlib import Path
 import numpy as np
-from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet
+import pymc as pm
+import arviz as az
+from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet, BayesianRidge
 from sklearn.neural_network import MLPRegressor
+
 
 import warnings
 
@@ -48,7 +51,7 @@ class FactorInvestingModel():
 
         self.companies = self.df[self.id_col].unique().tolist() # Lista med alla unika företag i datan
 
-    def chooseParameters(self, parameters, time_span, dt=3):
+    def chooseParameters(self, parameters, time_span, dt):
 
         self.parameters = parameters # Välj paramterar
         self.dt = dt
@@ -59,7 +62,7 @@ class FactorInvestingModel():
         self.time_span = [(start.year, start.month), (end.year, end.month)] # Välj tidsspann
 
         # Testar att lägga till medelutveckling av alla företag
-        self.df['PRC_ahead'] = self.df.groupby(self.id_col)['PRC'].shift(self.dt)
+        self.df['PRC_ahead'] = self.df.groupby(self.id_col)['PRC'].shift(-self.dt) # Denna rad intressant
 
         # beräkna avkastning
         self.df['Return_ahead'] = self.df['PRC_ahead'] / self.df['PRC'] - 1
@@ -72,7 +75,7 @@ class FactorInvestingModel():
 
         self.df['Excess_return'] = self.df['Return_ahead'] - self.df['Mean_return_ahead']
 
-        print(self.df.head())
+        print(self.df[['PRC', 'PRC_ahead', 'Return_ahead', 'Mean_return_ahead', 'Excess_return', self.date_col]].head(20))
     
     def _convertToFloat(self,d):
         try:
@@ -102,11 +105,6 @@ class FactorInvestingModel():
 
         self.df = self.df.sort_values([self.id_col, self.date_col])
 
-        columns = []
-        y = []
-        total_growth = []
-        meta = [] # Metadata som sparas för varje rad i X och y, kan användas för att analysera resultaten senare
-
         if test==False:
             (start_year, start_month), (end_year, end_month) = self.time_span
 
@@ -115,6 +113,8 @@ class FactorInvestingModel():
         
         start_date = pd.Timestamp(start_year, start_month, 1)
         end_date = pd.Timestamp(end_year, end_month, 1) + pd.offsets.MonthEnd(0)
+        num_months = (end_date.to_period('M') - start_date.to_period('M')).n
+        
 
         df_filtered = self.df[(self.df[self.date_col] >= start_date) &(self.df[self.date_col] <= end_date)]
 
@@ -142,7 +142,7 @@ class FactorInvestingModel():
         all_parameters.append('Mean_return_ahead')
 
         X = []
-        meta = []
+        meta = [] # Metadata som sparas för varje rad i X och y, kan användas för att analysera resultaten senare
 
         y_excess = []
         y_return = []
@@ -150,12 +150,15 @@ class FactorInvestingModel():
         y_price_ahead = []
 
         for row in df_filtered.itertuples(index=False):
+
             X_list = [self._convertToFloat(getattr(row, p)) for p in self.parameters]
+
             if all(isinstance(x, float) for x in X_list):
                 y_e = self._convertToFloat(getattr(row, 'Excess_return'))
                 y_r = self._convertToFloat(getattr(row, 'Return_ahead'))
                 y_p = self._convertToFloat(getattr(row, 'PRC'))
                 y_pa = self._convertToFloat(getattr(row, 'PRC_ahead'))
+
                 if all(isinstance(x, float) for x in [y_e, y_r, y_p, y_pa]):
                     meta.append({
                             'company': getattr(row, self.id_col),
@@ -175,14 +178,15 @@ class FactorInvestingModel():
         if test==True:    
             self.test_X = np.asarray(X, dtype=float)
             self.test_y = np.asarray(y_return, dtype=float)
-            self.test_growth = np.asarray(total_growth, dtype=float)
+            self.test_return = np.asarray(y_return, dtype=float)
             self.test_meta = meta
         else:
             self.float_X = np.asarray(X, dtype=float)
             self.float_y = np.asarray(y_excess, dtype=float)
-            self.float_growth = np.asarray(total_growth, dtype=float)
+            self.float_growth = np.asarray(y_return, dtype=float)
             self.float_meta = meta
             self.data_points = self.float_X.shape[0]
+            self.trained_months = num_months
             print(f'X shape: {self.float_X.shape}')
             print(f'y shape: {self.float_y.shape}')
 
@@ -211,6 +215,9 @@ class FactorInvestingModel():
         self.best_alpha = best_alpha
         self.coef_ = model.coef_
         self.intercept_ = model.intercept_
+        
+        self.bayesian = False
+        self.BNN = False
 
         return model
     
@@ -229,6 +236,9 @@ class FactorInvestingModel():
         self.coef_ = model.coef_.copy()
         self.intercept_ = model.intercept_
 
+        self.bayesian = False
+        self.BNN = False
+
         return model
 
     def _runLasso(self):
@@ -245,6 +255,9 @@ class FactorInvestingModel():
         self.model = model
         self.coef_ = model.coef_
         self.intercept_ = model.intercept_
+
+        self.bayesian = False
+        self.BNN = False
 
         return model
 
@@ -271,6 +284,9 @@ class FactorInvestingModel():
         self.best_l1_ratio = best_l1_ratio
         self.coef_ = model.coef_
         self.intercept_ = model.intercept_
+
+        self.bayesian = False
+        self.BNN = False
         
         return model
         
@@ -288,10 +304,33 @@ class FactorInvestingModel():
         hidden_layer_sizes=layers,
         activation='relu',
         solver='adam',
+        alpha=1e-3,
+        learning_rate_init=1e-3,
+        early_stopping=True,
         max_iter=1000,
         random_state=42)
 
+
         self.model.fit(X,y)
+        self.bayesian = False
+
+    def _runBayesianRidge(self):
+        if not hasattr(self, 'float_X') or not hasattr(self, 'float_y'):
+            self.buildFloatMatrice() # Bygger matriser om de inte redan finns
+
+        # Bayesiansk regression
+        model = BayesianRidge(
+            compute_score=True,   # log-likelihood under träning
+            fit_intercept=True
+        )
+
+        model.fit(self.float_X, self.float_y)
+
+        self.model = model
+        self.bayesian = True
+        self.BNN = False
+
+
 
     def makePredAlternative(self, test_span):
 
@@ -302,10 +341,20 @@ class FactorInvestingModel():
 
         self.buildFloatMatrice(test=True)
 
+        
+        y_true_excess = self.test_y # Return utöver index (vad modellen tränas på)
+        y_true_return = self.test_return
+
         X = self.test_X
-        y_true = self.test_y
 
-        y_pred = self.model.predict(X)
+        if self.bayesian:
+            y_pred_excess, y_std = self.model.predict(X, return_std=True)
+        else:
+            y_pred_excess = self.model.predict(X)
 
-        return y_pred, y_true
+        y_pred_return = [e+self.test_meta[i]['Mean_return_ahead'] for i,e in enumerate(y_pred_excess)] #pred return (utöver index) ihop med den faktiska indexutvecklingen
+
+        return y_pred_return, y_true_return
+
+
 
