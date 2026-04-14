@@ -12,21 +12,21 @@ from define_test import runModelTesting
 experiment_name = 'Slutliga Tester'
 
 parameters = Parametrar.all()
-parameters = [Parametrar.EP, Parametrar.LOG_MCAP, Parametrar.CFP, Parametrar.MOM6_1, Parametrar.MOM12_1,
-               Parametrar.VOL12, Parametrar.REV1, Parametrar.GP, Parametrar.SOLIDITY, Parametrar.ROA,
-               Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP]
+#parameters = [Parametrar.EP, Parametrar.LOG_MCAP, Parametrar.CFP, Parametrar.MOM6_1, Parametrar.MOM12_1,
+#               Parametrar.VOL12, Parametrar.REV1, Parametrar.GP, Parametrar.SOLIDITY, Parametrar.ROA,
+#               Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP]
                   
 #regs = [regressionType.OLS, regressionType.Ridge, regressionType.Lasso, regressionType.ElasticNet] # Välj regressionsmetod
-reg = regressionType.NeuralNetwork
+reg = regressionType.OLS
 
 train_spans = [['2005-01', '2007-12'], ['2008-01', '2011-12'], ['2012-01', '2015-12'], ['2016-01', '2019-12'], ['2020-01', '2022-12']]
 test_spans = [['2008-01', '2010-12'], ['2012-01', '2014-12'], ['2016-01', '2018-12'], ['2020-01', '2021-12'], ['2023-01', '2025-12']]
 
 
-dt = 12
+dt = 1
 
 layers_list = [(100,100), (20,20,20)]# Välj lager om kör Neural Networks, annars layers = None
-
+layers_list = [0,0]
 
 # Bygg matriser
 Model = FactorInvestingModel()

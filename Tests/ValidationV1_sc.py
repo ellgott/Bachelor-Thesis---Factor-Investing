@@ -277,7 +277,7 @@ def compute_portfolio_metrics(
             "Turnover": turnover,
             "Months": 0
         }
-
+    
     if return_col not in portfolio_df.columns:
         raise ValueError(f"portfolio_df must contain '{return_col}'.")
 
@@ -300,14 +300,16 @@ def compute_portfolio_metrics(
     vol = rets.std(ddof=1)
 
     # Geometriskt annualiserad avkastning från faktisk realiserad portföljbana
-    cumulative_return = (1 + rets).prod()
+    cumulative_return = (1 + rets).prod() # Om någon return är mindre än -1 (till följd av hävstång, shorting), har portföljens värde gått förlorad
     n_periods = len(rets)
 
-    if n_periods == 0 or cumulative_return <= 0:
+    if n_periods == 0:
         ann_return = np.nan
+    elif cumulative_return <= 0: # Skickar tillbaka ett giltigt värde isåfall
+        ann_return = 0
     else:
         ann_return = cumulative_return ** (periods_per_year / n_periods) - 1
-
+    
     ann_vol = vol * np.sqrt(periods_per_year)
 
     if pd.isna(vol) or vol == 0:
