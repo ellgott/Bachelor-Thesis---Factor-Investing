@@ -66,7 +66,7 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
 
     print(np.corrcoef(predicted_return, true_return))
    
-    #plt.plot(np.arange(len(true_return)), true_return, label='True')
-    #plt.plot(np.arange(len(true_return)), predicted_return, label='Predicted')
-    #plt.legend()
-    #plt.show()
+    plt.plot(np.arange(len(true_return)), true_return, label='True')
+    plt.plot(np.arange(len(true_return)), predicted_return, label='Predicted')
+    plt.legend()
+    plt.show()
