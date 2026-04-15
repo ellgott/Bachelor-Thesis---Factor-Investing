@@ -613,21 +613,23 @@ def log_alpha_to_mlflow(results, experiment_name='V1 Evaluation',
     try:
         import mlflow
     except ImportError:
-        print("MLflow not installed.")
         return
 
     if results is None or results.empty:
         return
 
-    mlflow.set_experiment(experiment_name)
-    with mlflow.start_run(run_name=run_name):
-        mlflow.set_tag('method', 'alpha_test')
-        mlflow.set_tag('regression', reg_type)
-        mlflow.set_tag('period', period)
+    try:
+        mlflow.set_experiment(experiment_name)
+        with mlflow.start_run(run_name=run_name):
+            mlflow.set_tag('method', 'alpha_test')
+            mlflow.set_tag('regression', reg_type)
+            mlflow.set_tag('period', period)
 
-        for model_name, row in results.iterrows():
-            for col, val in row.items():
-                if isinstance(val, (int, float)) and np.isfinite(val):
-                    mlflow.log_metric(f"{model_name}_{col}", val)
+            for model_name, row in results.iterrows():
+                for col, val in row.items():
+                    if isinstance(val, (int, float)) and np.isfinite(val):
+                        mlflow.log_metric(f"{model_name}_{col}", val)
 
-    print(f"  MLflow logged: '{run_name}'")
+        print(f"  MLflow logged: '{run_name}'")
+    except Exception as e:
+        print(f"  MLflow skipped: {e}")
