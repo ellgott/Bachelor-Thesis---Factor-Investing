@@ -116,10 +116,6 @@ def run_config(name, model, parametres, sp500_path=None):
             else:
                 print(f"  {k:<25s}: {v}")
 
-    # MLflow
-    model.log_to_mlflow(experiment_name='Ablation Study',
-                        run_name=f'{name}', period='live')
-
     # Plots
     model.plot_cumulative(sp500_path=sp500_path)
     model.feature_importance(top_n=20)
