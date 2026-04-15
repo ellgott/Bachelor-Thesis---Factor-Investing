@@ -986,71 +986,70 @@ class ExpandingOOSModel(FactorInvestingModel):
 
     def log_to_mlflow(self, experiment_name='V1 Evaluation',
                       run_name=None, period='live'):
-        """Log metrics to MLflow in the same format as the group's runs."""
+        """Log metrics to MLflow. Silently skips if MLflow is unavailable or broken."""
         try:
             import mlflow
         except ImportError:
-            print("MLflow not installed. Run: pip install mlflow")
             return
 
-        metrics = self.compute_metrics(period)
-        if not metrics:
-            print("No metrics to log.")
-            return
+        try:
+            metrics = self.compute_metrics(period)
+            if not metrics:
+                return
 
-        reg = self._reg_type or 'unknown'
-        if run_name is None:
-            run_name = f"{reg} Evaluation"
+            reg = self._reg_type or 'unknown'
+            if run_name is None:
+                run_name = f"{reg} Evaluation"
 
-        params = {
-            'Regression type': reg,
-            'Months predicted ahead': str(self.dt),
-            'Training parametres': str(self.parametres[:20]),
-            'Test dates': f"{period} period - expanding window",
-            'N_features': str(len(self._features)),
-            'N_stocks': str(self._panel['stock_id'].nunique()) if self._panel is not None else '?',
-        }
+            params = {
+                'Regression type': reg,
+                'Months predicted ahead': str(self.dt),
+                'Training parametres': str(self.parametres[:20]),
+                'Test dates': f"{period} period - expanding window",
+                'N_features': str(len(self._features)),
+                'N_stocks': str(self._panel['stock_id'].nunique()) if self._panel is not None else '?',
+            }
 
-        mlflow.set_experiment(experiment_name)
-        with mlflow.start_run(run_name=run_name):
-            for k, v in params.items():
-                mlflow.log_param(k, v)
-            mlflow.set_tag('method', 'expanding_window')
-            mlflow.set_tag('period', period)
-            for k, v in metrics.items():
-                if isinstance(v, (int, float)) and np.isfinite(v):
-                    mlflow.log_metric(k, v)
+            mlflow.set_experiment(experiment_name)
+            with mlflow.start_run(run_name=run_name):
+                for k, v in params.items():
+                    mlflow.log_param(k, v)
+                mlflow.set_tag('method', 'expanding_window')
+                mlflow.set_tag('period', period)
+                for k, v in metrics.items():
+                    if isinstance(v, (int, float)) and np.isfinite(v):
+                        mlflow.log_metric(k, v)
 
-            # Log feature importance as metrics (importance_FACTOR = mean |coef|)
-            if self._coef_history:
-                coef_df = pd.DataFrame(self._coef_history)
-                for col in [c for c in coef_df.columns if c not in ['date', 'period']]:
-                    vals = coef_df[col].values
-                    name = col.replace('z_', '')
-                    mlflow.log_metric(f"importance_{name}", float(np.mean(np.abs(vals))))
-                    mlflow.log_metric(f"survival_{name}", float(np.mean(vals != 0) * 100))
+                if self._coef_history:
+                    coef_df = pd.DataFrame(self._coef_history)
+                    for col in [c for c in coef_df.columns if c not in ['date', 'period']]:
+                        vals = coef_df[col].values
+                        name = col.replace('z_', '')
+                        mlflow.log_metric(f"importance_{name}", float(np.mean(np.abs(vals))))
+                        mlflow.log_metric(f"survival_{name}", float(np.mean(vals != 0) * 100))
 
-            # Log univariate IC per factor (IC_FACTOR = mean monthly correlation)
-            if hasattr(self, '_oos_df') and self._oos_df is not None:
-                df = self._oos_df
-                for f in self._features:
-                    if f not in df.columns:
-                        continue
-                    monthly_ics = []
-                    for _, g in df.dropna(subset=[f, 'fwd_ret']).groupby('date'):
-                        if len(g) < 10:
+                if hasattr(self, '_oos_df') and self._oos_df is not None:
+                    df = self._oos_df
+                    for f in self._features:
+                        if f not in df.columns:
                             continue
-                        ic = g[f].corr(g['fwd_ret'])
-                        if np.isfinite(ic):
-                            monthly_ics.append(ic)
-                    if monthly_ics:
-                        name = f.replace('z_', '')
-                        mlflow.log_metric(f"IC_{name}", float(np.mean(monthly_ics)))
-                        ic_std = np.std(monthly_ics)
-                        if ic_std > 0:
-                            mlflow.log_metric(f"ICIR_{name}", float(np.mean(monthly_ics) / ic_std))
+                        monthly_ics = []
+                        for _, g in df.dropna(subset=[f, 'fwd_ret']).groupby('date'):
+                            if len(g) < 10:
+                                continue
+                            ic = g[f].corr(g['fwd_ret'])
+                            if np.isfinite(ic):
+                                monthly_ics.append(ic)
+                        if monthly_ics:
+                            name = f.replace('z_', '')
+                            mlflow.log_metric(f"IC_{name}", float(np.mean(monthly_ics)))
+                            ic_std = np.std(monthly_ics)
+                            if ic_std > 0:
+                                mlflow.log_metric(f"ICIR_{name}", float(np.mean(monthly_ics) / ic_std))
 
-        print(f"  MLflow logged: '{run_name}' ({reg}, {period})")
+            print(f"  MLflow logged: '{run_name}' ({reg}, {period})")
+        except Exception as e:
+            print(f"  MLflow skipped: {e}")
 
     # ───────────────────────────────────────────────────────────
     # PLOTS
