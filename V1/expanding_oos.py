@@ -28,7 +28,6 @@ from sklearn.linear_model import (
 import warnings, time, gc
 
 from V1.test_v1_class import FactorInvestingModel
-from V1.Parametrar_enum import Factors, Macro, Sentiment
 
 warnings.filterwarnings("ignore")
 
@@ -190,9 +189,18 @@ def build_panel(crsp_path, compustat_path,
                .sort_values(['stock_id', 'date'])
                .reset_index(drop=True))
 
-    # Equal-weighted market return (benchmark)
+    # Equal-weighted market return (benchmark for model)
     mkt = monthly.groupby('date')['ret'].mean().rename('mkt_ret').reset_index()
     monthly = monthly.merge(mkt, on='date', how='left')
+
+    # Value-weighted market return (for proper FF factor construction)
+    def _vw_ret(g):
+        w = g['market_cap'] / g['market_cap'].sum()
+        return (w * g['ret']).sum()
+    mkt_vw = (monthly.dropna(subset=['market_cap', 'ret'])
+              .groupby('date').apply(_vw_ret)
+              .rename('mkt_ret_vw').reset_index())
+    monthly = monthly.merge(mkt_vw, on='date', how='left')
 
     print(f"  Monthly panel: {len(monthly):,} rows, "
           f"{monthly['stock_id'].nunique():,} stocks, "
@@ -1048,12 +1056,37 @@ class ExpandingOOSModel(FactorInvestingModel):
     # PLOTS
     # ───────────────────────────────────────────────────────────
 
-    def plot_cumulative(self):
-        """Plot cumulative returns for long and long/short portfolios."""
+    def plot_cumulative(self, sp500_path=None):
+        """Plot cumulative returns for long and long/short portfolios.
+
+        Args:
+            sp500_path: Optional path to S&P 500 daily price CSV with
+                        'Date' and 'Adj Close' columns. If provided,
+                        the S&P 500 total return is plotted as a benchmark.
+        """
         periods = [p for p in ['val', 'live'] if p in self._portfolios]
         if not periods:
             print("No portfolios to plot.")
             return
+
+        # Load S&P 500 benchmark if provided
+        sp500_monthly = None
+        if sp500_path is not None:
+            try:
+                sp = pd.read_csv(sp500_path)
+                sp['Date'] = pd.to_datetime(sp['Date'])
+                price_col = 'Adj Close' if 'Adj Close' in sp.columns else 'Close'
+                sp[price_col] = pd.to_numeric(sp[price_col], errors='coerce')
+                sp = sp.dropna(subset=[price_col]).sort_values('Date')
+                sp['ym'] = sp['Date'].dt.to_period('M')
+                # Monthly return from last trading day prices
+                sp_month = sp.groupby('ym').last().reset_index()
+                sp_month['sp500_ret'] = sp_month[price_col].pct_change()
+                sp_month['date'] = sp_month['ym'].dt.to_timestamp('M')
+                sp500_monthly = sp_month[['date', 'sp500_ret']].dropna()
+                print(f"  S&P 500 benchmark loaded: {len(sp500_monthly)} months")
+            except Exception as e:
+                print(f"  Could not load S&P 500 benchmark: {e}")
 
         reg = (self._reg_type or '').upper()
         fig, axes = plt.subplots(1, len(periods), figsize=(8 * len(periods), 5))
@@ -1066,6 +1099,19 @@ class ExpandingOOSModel(FactorInvestingModel):
             ax.plot(p['date'], (1 + p['long_ret']).cumprod(), label='Long', lw=2)
             ax.plot(p['date'], (1 + p['ls_ret']).cumprod(),
                     label='Long/Short', lw=1.5, ls='--')
+
+            # Add S&P 500 benchmark
+            if sp500_monthly is not None:
+                port_dates = pd.to_datetime(p['date'])
+                sp_aligned = sp500_monthly[
+                    (sp500_monthly['date'] >= port_dates.min()) &
+                    (sp500_monthly['date'] <= port_dates.max())
+                ].sort_values('date')
+                if len(sp_aligned) > 0:
+                    ax.plot(sp_aligned['date'],
+                            (1 + sp_aligned['sp500_ret']).cumprod(),
+                            label='S&P 500', lw=1.5, ls=':', color='gray')
+
             ax.set_title(f'{reg} — {title}')
             ax.set_ylabel('Growth (1 kr)')
             ax.legend()
