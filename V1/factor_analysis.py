@@ -36,15 +36,15 @@ warnings.filterwarnings("ignore")
 # The composite is the equal-weighted average of the z-scored components.
 
 FACTOR_GROUPS = {
-    'VALUE':     ['BM', 'EP', 'CFP'],                          # Price vs fundamentals
-    'MOMENTUM':  ['MOM12_1', 'MOM6_1'],                         # Past winners
-    'QUALITY':   ['ROA', 'OP', 'GP', 'MARGIN'],                    # Profitability (4 measures)
-    'SIZE':      ['LOG_MCAP'],                                   # Market cap
-    'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC'], # Asset + sales + earnings growth
-    'REVERSAL':  ['REV1'],                                       # Short-term reversal
-    'LIQUIDITY': ['TURNOVER'],                                   # Trading activity
-    'RISK':      ['LEVERAGE', 'VOL12'],                          # Financial + total volatility
-    'BETA':      ['MARKNADSRISK'],                               # CAPM beta (36-mo rolling)
+    'VALUE':           ['BM', 'EP', 'CFP'],                          # Price vs fundamentals
+    'MOMENTUM':        ['MOM12_1', 'MOM6_1'],                         # Past winners
+    'QUALITY':         ['ROA', 'OP', 'GP', 'MARGIN'],                    # Profitability (4 measures)
+    'SIZE':            ['LOG_MCAP'],                                   # Market cap
+    'GROWTH':          ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC'], # Asset + sales + earnings growth
+    'REVERSAL':        ['REV1'],                                       # Short-term reversal
+    'LIQUIDITY':       ['TURNOVER'],                                   # Trading activity
+    'FIRM_RISK':       ['LEVERAGE', 'VOL12'],                          # Firm-level: financial + total volatility
+    'SYSTEMATIC_RISK': ['MARKNADSRISK'],                               # Market-level: CAPM beta (36-mo rolling)
 }
 
 SIGN_FLIP = {
@@ -52,9 +52,9 @@ SIGN_FLIP = {
     'VOL12': -1,
     'LOG_MCAP': -1,
     'CAPALLOC': -1,         # Issuance dilutes → flip
-    # Note: MARKNADSRISK is NOT flipped. CAPM predicts high beta → high return
-    # (positive coefficient), but empirically "betting against beta" (Frazzini
-    # & Pedersen, 2014) suggests the opposite. We let ElasticNet decide the sign.
+    # MARKNADSRISK is NOT flipped. CAPM predicts positive relationship (high
+    # beta → high return), but Frazzini & Pedersen (2014) show the opposite
+    # empirically. ElasticNet decides the sign.
 }
 
 
