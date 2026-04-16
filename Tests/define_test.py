@@ -3,9 +3,8 @@ from pathlib import Path
 import pandas as pd
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from V1.Parametrar_enum import Parametrar, regressionType
 from Tests.ValidationV1_sc import *
-from V2.class_V2 import FactorInvestingModel
+import matplotlib.pyplot as plt
 
 
 def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers=None):
@@ -16,9 +15,6 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
 
     reg.run(Model, layers)
 
-
-    months = pd.date_range(start=test_span[0], end=test_span[1], freq='MS')
-
     predicted_return, true_return = Model.makePredAlternative(test_span)
 
     meta_vals = Model.test_meta
@@ -27,30 +23,30 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
 
     # Kör tester - börjar med Olles
 
-    all_results = run_all_validation(true_price, predicted_price, true_return, predicted_return, meta_vals, k=None, top_n=10, bottom_n=10)
+    all_results = run_all_validation(true_price, predicted_price, true_return, predicted_return, meta_vals, dt, k=None, top_n=10, bottom_n=10)
 
     portfolio_metrics = all_results['portfolio_metrics']
     ic_metrics = all_results['ic_metrics']
     reg_metrics = all_results['regression_metrics']
     test_results = portfolio_metrics | ic_metrics | reg_metrics
 
-    test_results['Mean over/undershoot'] = np.sum([c-p for c,p in zip(true_return,predicted_return)])/len(true_price)
+    test_results['Covariance'] = np.corrcoef(predicted_return, true_return)[0,1]
+    test_results['Mean_overshoot'] = np.sum([p-t for p,t in zip(predicted_return, true_return)])/len(true_return)
 
+    if len(parameters) >= 20:
+        parametrar = 'All'
+    else:
+        parametrar = 'Selected'
     # Logga parametrar och resultat
 
-    if layers !=None:
-        num_layers = len(layers)
-    else:
-        num_layers = 0
-
-
     training_specifications = {'Training dates': train_span, 
+                  'Training Months': Model.trained_months,
                   'Months predicted ahead': dt,
                   'Regression type': reg_name,
                   'Test dates': test_span,
-                  'Training parameters': parameters,
+                  'Training parameters': parametrar,
                   'Datapoints used in training': Model.data_points,
-                  'Hidden layers': num_layers
+                  'Hidden layers': layers
     }
 
     mlflow.set_experiment(experiment_name) # Skapar ett experiment med rubrik
@@ -60,9 +56,17 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
         for key, param in training_specifications.items(): # Lägger till alla parametrar i experimentet
             mlflow.log_param(key, param)
 
-        mlflow.set_tag(reg_name, dt) # Lägger till egna tags om man vill
+        mlflow.set_tag(reg_name, dt, test_span[0])# Lägger till egna tags om man vill
+        mlflow.set_tag('Kortare tester', dt, test_span[0])
 
         for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
             mlflow.log_metric(test, result)
 
     print("Added in mlflow")
+
+    print(np.corrcoef(predicted_return, true_return))
+   
+    plt.plot(np.arange(len(true_return)), true_return, label='True')
+    plt.plot(np.arange(len(true_return)), predicted_return, label='Predicted')
+    plt.legend()
+    plt.show()

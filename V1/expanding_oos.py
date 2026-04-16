@@ -28,7 +28,6 @@ from sklearn.linear_model import (
 import warnings, time, gc
 
 from V1.test_v1_class import FactorInvestingModel
-from V1.Parametrar_enum import Factors, Macro, Sentiment
 
 warnings.filterwarnings("ignore")
 
@@ -116,7 +115,8 @@ def _load_sentiment_file(path, date_col, value_col, name):
 
 
 def build_panel(crsp_path, compustat_path,
-                macro_path=None, vix_path=None, vvix_path=None, fg_path=None):
+                macro_path=None, vix_path=None, vvix_path=None, fg_path=None,
+                sp500_path=None):
     """
     Build a complete stock-month panel from raw CRSP + Compustat CSVs.
 
@@ -127,6 +127,9 @@ def build_panel(crsp_path, compustat_path,
         4. Merge sentiment data (VIX, VVIX, Fear & Greed) if provided
         5. Compute all stock-level factors (BM, EP, MOM12_1, etc.)
         6. Compute forward returns for prediction target
+
+    If sp500_path is provided, uses the S&P 500 index as the market return
+    for beta calculations instead of the equal-weighted average of panel stocks.
 
     Returns:
         pd.DataFrame  –  one row per (stock, month)
@@ -165,9 +168,9 @@ def build_panel(crsp_path, compustat_path,
                   .groupby(['PERMNO', 'ym'])['dollar_vol']
                   .sum().rename('monthly_dollar_vol').reset_index())
 
-    # Last trading day: market cap, ticker, cusip
+    # Last trading day: market cap, ticker, cusip, industry
     id_cols = ['PERMNO', 'ym', 'market_cap', 'SHROUT', 'prc_abs']
-    for c in ['TICKER', 'COMNAM', 'NCUSIP']:
+    for c in ['TICKER', 'COMNAM', 'NCUSIP', 'SICCD']:
         if c in crsp.columns:
             id_cols.append(c)
     last_day = (crsp.sort_values(['PERMNO', 'date'])
@@ -190,9 +193,39 @@ def build_panel(crsp_path, compustat_path,
                .sort_values(['stock_id', 'date'])
                .reset_index(drop=True))
 
-    # Equal-weighted market return (benchmark)
-    mkt = monthly.groupby('date')['ret'].mean().rename('mkt_ret').reset_index()
-    monthly = monthly.merge(mkt, on='date', how='left')
+    # Market return for beta calculations.
+    # If sp500_path is provided, use S&P 500 index (theoretically correct
+    # for CAPM beta). Otherwise fall back to equal-weighted average of panel.
+    if sp500_path is not None:
+        try:
+            sp = pd.read_csv(sp500_path)
+            # Detect date column
+            date_col = next((c for c in ['Date', 'date', 'DATE'] if c in sp.columns), None)
+            # Detect price column (prefer Adj Close)
+            price_col = next((c for c in ['Adj Close', 'Close', 'close', 'adj_close']
+                              if c in sp.columns), None)
+            if date_col is None or price_col is None:
+                raise ValueError(f"SP500 file missing date/price columns. Got: {list(sp.columns)}")
+
+            sp[date_col] = pd.to_datetime(sp[date_col])
+            sp = sp.sort_values(date_col)
+            # Monthly: last price of each month
+            sp['ym'] = sp[date_col].dt.to_period('M')
+            sp_monthly = sp.groupby('ym')[price_col].last().reset_index()
+            sp_monthly['mkt_ret'] = sp_monthly[price_col].pct_change()
+            sp_monthly['date'] = sp_monthly['ym'].dt.to_timestamp('M')
+            sp_monthly = sp_monthly[['date', 'mkt_ret']].dropna()
+            monthly = monthly.merge(sp_monthly, on='date', how='left')
+            print(f"  Market return: S&P 500 from {sp_monthly['date'].min():%Y-%m} "
+                  f"to {sp_monthly['date'].max():%Y-%m} ({len(sp_monthly)} months)")
+        except Exception as e:
+            print(f"  WARNING: Could not load S&P 500 ({e}), using equal-weighted average")
+            mkt = monthly.groupby('date')['ret'].mean().rename('mkt_ret').reset_index()
+            monthly = monthly.merge(mkt, on='date', how='left')
+    else:
+        # Equal-weighted market return (fallback benchmark)
+        mkt = monthly.groupby('date')['ret'].mean().rename('mkt_ret').reset_index()
+        monthly = monthly.merge(mkt, on='date', how='left')
 
     print(f"  Monthly panel: {len(monthly):,} rows, "
           f"{monthly['stock_id'].nunique():,} stocks, "
@@ -318,6 +351,10 @@ def build_panel(crsp_path, compustat_path,
     if 'oper_cashflow' in df.columns:
         df['CFP'] = df['oper_cashflow'] / df['market_cap']
 
+    # Margin: EBIT / revenue
+    df['MARGIN'] = df['ebit'] / df['revenue']
+    df.loc[df['revenue'].abs() < 1e-6, 'MARGIN'] = np.nan
+
     # Risk / structure
     total_debt = df['debt_short'].fillna(0) + df['debt_long'].fillna(0)
     df['LEVERAGE'] = total_debt / df['book_equity']
@@ -332,7 +369,56 @@ def build_panel(crsp_path, compustat_path,
         lambda x: x.rolling(12, min_periods=12).std())
     df['TURNOVER'] = np.log(df['monthly_dollar_vol'].clip(lower=1))
 
-    # Growth
+    # MARKNADSRISK (beta) & FORETAGSRISK (idiosyncratic vol)
+    # 12-month rolling CAPM regression per stock against S&P 500 (or fallback).
+    # We use 12 months to match VOL12's window — both measure annual risk.
+    BETA_WINDOW = 12
+    MIN_OBS = 8  # minimum valid observations within the window
+    print(f"  Computing BETA/IVOL ({BETA_WINDOW}-month rolling)...")
+
+    def _beta_ivol(g):
+        g = g.sort_values('date').reset_index(drop=True)
+        n = len(g)
+        beta_arr = np.full(n, np.nan)
+        ivol_arr = np.full(n, np.nan)
+        ret_v = g['ret'].values
+        mkt_v = g['mkt_ret'].values
+        for i in range(BETA_WINDOW, n):
+            y = ret_v[i - BETA_WINDOW:i]
+            x = mkt_v[i - BETA_WINDOW:i]
+            mask = np.isfinite(y) & np.isfinite(x)
+            if mask.sum() < MIN_OBS:
+                continue
+            yc, xc = y[mask], x[mask]
+            cov_mat = np.cov(xc, yc, ddof=1)
+            var_x = cov_mat[0, 0]
+            if var_x > 1e-12:
+                b = cov_mat[0, 1] / var_x
+                a = yc.mean() - b * xc.mean()
+                resid = yc - a - b * xc
+                beta_arr[i] = b
+                ivol_arr[i] = np.std(resid, ddof=1)
+        g['MARKNADSRISK'] = beta_arr
+        g['FORETAGSRISK'] = ivol_arr
+        return g[['MARKNADSRISK', 'FORETAGSRISK']]
+
+    beta_res = df.groupby('stock_id', group_keys=False).apply(_beta_ivol)
+    df['MARKNADSRISK'] = beta_res['MARKNADSRISK'].values
+    df['FORETAGSRISK'] = beta_res['FORETAGSRISK'].values
+
+    # Growth: EBIT growth year-over-year
+    df['_ebit_lag12'] = df.groupby('stock_id')['ebit'].shift(12)
+    df['GROWTH'] = ((df['ebit'] - df['_ebit_lag12'])
+                    / df['_ebit_lag12'].abs().replace(0, np.nan)).clip(-5, 5)
+    df.drop(columns=['_ebit_lag12'], inplace=True)
+
+    # CAPALLOC: yearly change in shares outstanding
+    df['_shrout_lag12'] = df.groupby('stock_id')['SHROUT'].shift(12)
+    df['CAPALLOC'] = ((df['SHROUT'] - df['_shrout_lag12'])
+                      / df['_shrout_lag12'].abs().replace(0, np.nan)).clip(-5, 5)
+    df.drop(columns=['_shrout_lag12'], inplace=True)
+
+    # Growth (asset growth)
     df['_atq_lag12'] = df.groupby('stock_id')['total_assets'].shift(12)
     df['ASSET_GROWTH'] = ((df['total_assets'] - df['_atq_lag12'])
                           / df['_atq_lag12'].abs().replace(0, np.nan)).clip(-5, 5)
@@ -348,7 +434,8 @@ def build_panel(crsp_path, compustat_path,
     # (more robust than fixed ±10 clip — adapts to the cross-section each month)
     winsorize_cols = ['BM', 'EP', 'ROA', 'LEVERAGE', 'GP', 'OP', 'CFP', 'SOLIDITY',
                       'ASSET_GROWTH', 'SALES_GROWTH_YOY', 'MOM12_1', 'MOM6_1',
-                      'REV1', 'VOL12', 'TURNOVER']
+                      'REV1', 'VOL12', 'TURNOVER', 'MARGIN', 'GROWTH',
+                      'MARKNADSRISK', 'FORETAGSRISK', 'CAPALLOC']
     for col in winsorize_cols:
         if col not in df.columns:
             continue
@@ -384,9 +471,11 @@ class ExpandingOOSModel(FactorInvestingModel):
 
     # All stock-level factors we compute
     STOCK_FACTORS = [
-        'BM', 'EP', 'CFP', 'ROA', 'OP', 'GP', 'LEVERAGE', 'SOLIDITY',
-        'LOG_MCAP', 'ASSET_GROWTH', 'SALES_GROWTH_YOY',
+        'BM', 'EP', 'CFP', 'ROA', 'OP', 'GP', 'MARGIN', 'GROWTH',
+        'LEVERAGE', 'SOLIDITY', 'LOG_MCAP',
+        'ASSET_GROWTH', 'SALES_GROWTH_YOY',
         'MOM12_1', 'MOM6_1', 'REV1', 'VOL12', 'TURNOVER',
+        'MARKNADSRISK', 'FORETAGSRISK', 'CAPALLOC',
     ]
     MACRO_FACTORS = [
         'inflation_yoy', 'rate_change', 'term_spread',
@@ -410,15 +499,22 @@ class ExpandingOOSModel(FactorInvestingModel):
     # ───────────────────────────────────────────────────────────
 
     def load_data(self, crsp_path, compustat_path,
-                  macro_path=None, vix_path=None, vvix_path=None, fg_path=None):
+                  macro_path=None, vix_path=None, vvix_path=None, fg_path=None,
+                  sp500_path=None):
         """
         Load and build the panel from raw CSV files.
         Call this instead of chooseParametres() + buildFloatMatrice().
+
+        If sp500_path is provided, uses S&P 500 index returns for CAPM beta
+        calculations (instead of equal-weighted panel average).
         """
         self._panel = build_panel(
             crsp_path, compustat_path, macro_path,
-            vix_path, vvix_path, fg_path
+            vix_path, vvix_path, fg_path,
+            sp500_path=sp500_path,
         )
+        # Store for later use (e.g. plotting as benchmark)
+        self._sp500_path = sp500_path
         # Set parameter list to whichever factors actually exist in the panel
         all_factors = self.STOCK_FACTORS + self.MACRO_FACTORS + self.SENTIMENT_FACTORS
         self.parametres = [f for f in all_factors if f in self._panel.columns]
@@ -439,8 +535,14 @@ class ExpandingOOSModel(FactorInvestingModel):
     # ───────────────────────────────────────────────────────────
 
     def _zscore(self, df, factors):
-        """Cross-sectional z-score each factor per month. No future data leaks."""
+        """
+        Cross-sectional z-score per month.
+
+        For each factor, standardize values against the full cross-section
+        in each month so that features are on a comparable scale.
+        """
         z_cols = []
+
         for f in factors:
             if f not in df.columns:
                 continue
@@ -449,6 +551,8 @@ class ExpandingOOSModel(FactorInvestingModel):
             df[zc] = (df[f] - grouped.transform('mean')) / grouped.transform('std')
             df[zc] = df[zc].replace([np.inf, -np.inf], np.nan).fillna(0)
             z_cols.append(zc)
+
+        print(f"  Z-scoring: full cross-section per month")
         return df, z_cols
 
     def _add_interactions(self, df, z_cols):
@@ -525,40 +629,49 @@ class ExpandingOOSModel(FactorInvestingModel):
         features = [f for f in features if coverage[f] >= 0.30]
         print(f"  Features (≥30% coverage): {len(features)}")
 
-        # Define train / val / live periods
+        # Define train / live periods
+        # If val_months=0, the entire OOS period is treated as "live"
         months = sorted(df['date'].unique())
         n = len(months)
         live_idx = max(n - live_months, 0)
-        val_idx = max(live_idx - val_months, 24)  # need at least 24 months for training
+
+        if val_months > 0:
+            val_idx = max(live_idx - val_months, 24)
+        else:
+            val_idx = live_idx  # No validation period
 
         train_end = months[val_idx - 1]
-        val_end = months[live_idx - 1] if live_idx > 0 else months[-1]
 
         print(f"\n  TRAIN:      → {pd.Timestamp(train_end):%Y-%m}  ({val_idx} months)")
-        print(f"  VALIDATION: → {pd.Timestamp(val_end):%Y-%m}  ({live_idx - val_idx} months)")
+        if val_months > 0:
+            val_end = months[live_idx - 1] if live_idx > 0 else months[-1]
+            print(f"  VALIDATION: → {pd.Timestamp(val_end):%Y-%m}  ({live_idx - val_idx} months)")
+        else:
+            val_end = train_end  # No validation
         print(f"  LIVE:       → {pd.Timestamp(months[-1]):%Y-%m}  ({n - live_idx} months)")
 
         # Run predictions
         self._train_stats = []
         self._coef_history = []
 
-        val_months_list = [m for m in months if train_end < m <= val_end]
+        self._oos_results = {}
+
+        if val_months > 0:
+            val_months_list = [m for m in months if train_end < m <= val_end]
+            print(f"\n  ── VALIDATION ({reg_type.upper()}) ──")
+            val_preds = self._predict_period(df, features, val_months_list, rebal_months, fit_fn, 'val')
+            if val_preds:
+                self._oos_results['val'] = pd.concat(val_preds, ignore_index=True)
+                print(f"  VAL: {len(self._oos_results['val']):,} predictions, "
+                      f"{self._oos_results['val']['date'].nunique()} months")
+
         live_months_list = [m for m in months if m > val_end]
-
-        print(f"\n  ── VALIDATION ({reg_type.upper()}) ──")
-        val_preds = self._predict_period(df, features, val_months_list, rebal_months, fit_fn, 'val')
-
         print(f"\n  ── LIVE ({reg_type.upper()}) ──")
         live_preds = self._predict_period(df, features, live_months_list, rebal_months, fit_fn, 'live')
-
-        # Compile results
-        self._oos_results = {}
-        for label, preds in [('val', val_preds), ('live', live_preds)]:
-            if preds:
-                compiled = pd.concat(preds, ignore_index=True)
-                self._oos_results[label] = compiled
-                print(f"  {label.upper()}: {len(compiled):,} predictions, "
-                      f"{compiled['date'].nunique()} months")
+        if live_preds:
+            self._oos_results['live'] = pd.concat(live_preds, ignore_index=True)
+            print(f"  LIVE: {len(self._oos_results['live']):,} predictions, "
+                  f"{self._oos_results['live']['date'].nunique()} months")
 
         self._features = features
         self._oos_df = df
@@ -985,12 +1098,35 @@ class ExpandingOOSModel(FactorInvestingModel):
     # PLOTS
     # ───────────────────────────────────────────────────────────
 
-    def plot_cumulative(self):
-        """Plot cumulative returns for long and long/short portfolios."""
+    def plot_cumulative(self, sp500_path=None):
+        """Plot cumulative returns for long and long/short portfolios,
+        with optional S&P 500 benchmark overlay."""
         periods = [p for p in ['val', 'live'] if p in self._portfolios]
         if not periods:
             print("No portfolios to plot.")
             return
+
+        # Resolve S&P 500 path: arg > stored from load_data > None
+        sp_path = sp500_path or getattr(self, '_sp500_path', None)
+
+        # Load S&P 500 benchmark if available
+        sp500_data = None
+        if sp_path:
+            try:
+                sp = pd.read_csv(sp_path)
+                date_col = next((c for c in ['Date', 'date', 'DATE'] if c in sp.columns), None)
+                price_col = next((c for c in ['Adj Close', 'Close', 'close', 'adj_close']
+                                  if c in sp.columns), None)
+                if date_col and price_col:
+                    sp[date_col] = pd.to_datetime(sp[date_col])
+                    sp = sp.sort_values(date_col)
+                    sp['ym'] = sp[date_col].dt.to_period('M')
+                    sp_monthly = sp.groupby('ym')[price_col].last().reset_index()
+                    sp_monthly['date'] = sp_monthly['ym'].dt.to_timestamp('M')
+                    sp_monthly['ret'] = sp_monthly[price_col].pct_change()
+                    sp500_data = sp_monthly[['date', 'ret']].dropna()
+            except Exception as e:
+                print(f"  S&P 500 benchmark could not be loaded: {e}")
 
         reg = (self._reg_type or '').upper()
         fig, axes = plt.subplots(1, len(periods), figsize=(8 * len(periods), 5))
@@ -1003,6 +1139,20 @@ class ExpandingOOSModel(FactorInvestingModel):
             ax.plot(p['date'], (1 + p['long_ret']).cumprod(), label='Long', lw=2)
             ax.plot(p['date'], (1 + p['ls_ret']).cumprod(),
                     label='Long/Short', lw=1.5, ls='--')
+
+            # Overlay S&P 500 benchmark aligned to the period's dates
+            if sp500_data is not None:
+                period_start = p['date'].min()
+                period_end = p['date'].max()
+                sp_aligned = sp500_data[
+                    (sp500_data['date'] >= period_start) &
+                    (sp500_data['date'] <= period_end)
+                ].copy()
+                if len(sp_aligned) > 0:
+                    ax.plot(sp_aligned['date'],
+                            (1 + sp_aligned['ret']).cumprod(),
+                            label='S&P 500', lw=1.5, ls=':', color='gray')
+
             ax.set_title(f'{reg} — {title}')
             ax.set_ylabel('Growth (1 kr)')
             ax.legend()

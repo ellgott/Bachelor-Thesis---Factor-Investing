@@ -1,7 +1,7 @@
 .DS_Store
 data_f82.js
 data_izq.js
-V2/Ella_test.py
+V3/Ella_test.py
 __pycache__/
 venv
 Data/crsp_2.csv
@@ -9,3 +9,8 @@ MergedData/merged_dic_*
 MergedVariables/merged_dic_v*
 Data/__pycache__
 V1/__pycache
+Data/merged_dic_backup.py
+Data/variables_backup.py
+V3/mlflow.db
+Data/csvFiles/crsp_2.csv
+Tests/anteckningar.txt

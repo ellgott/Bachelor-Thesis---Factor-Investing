@@ -1,6 +1,6 @@
 """
 Grouped factors WITH all groups (including SIZE), using Ridge.
-Compare this with run_grouped_no_size.py to see SIZE's impact.
+No validation period — entire OOS is live.
 """
 import sys
 from pathlib import Path
@@ -20,17 +20,17 @@ run_grouped_pipeline(
     vvix_path="Data/vvix.csv",
     fg_path="Data/fear-greed-index.csv",
     dt=3,
-    reg_type='lasso',
-    val_months=84,
-    live_months=84,
+    reg_type='elasticnet',
+    val_months=0,
+    live_months=126,
     rebal_months=3,
     n_long=100,
     n_short=100,
-    exclude_groups=None,        # Keep ALL groups
+    exclude_groups=None,
     log_mlflow=True,
 )
 
-for period in ['val', 'live']:
+for period in ['live']:
     results = run_alpha_test(model, period=period)
     if results is not None:
         log_alpha_to_mlflow(results, reg_type='ridge_all_groups', period=period)

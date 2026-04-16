@@ -6,6 +6,7 @@ class regressionType(Enum):
     Lasso = "lasso"
     ElasticNet = "elasticnet"
     NeuralNetwork = "Neural Network"
+    BayesianRidge = 'Bayesian Ridge'
 
     def run(self, model, layers=(10,)):
         if self == regressionType.Ridge:
@@ -18,6 +19,8 @@ class regressionType(Enum):
             return model._runElasticNet()
         elif self == regressionType.NeuralNetwork:
             return model._runNeuralNetwork(layers)
+        elif self == regressionType.BayesianRidge:
+            return model._runBayesianRidge()
 
 # ------------------------------------------------------------------
 # Alla parametrar
