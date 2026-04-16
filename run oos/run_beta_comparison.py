@@ -101,7 +101,7 @@ def run_config(name, panel, parametres):
         print(f"  Hit Rate:     {metrics.get('Hit_Rate', 0):.1%}")
         print(f"  Mean IC:      {metrics.get('Mean_IC', 0):+.4f}")
 
-    model.plot_cumulative(sp500_path=SP500)
+    model.plot_cumulative()
     model.feature_importance(top_n=15)
 
     print(f"\n  ── Alpha: Long-Only ──")
