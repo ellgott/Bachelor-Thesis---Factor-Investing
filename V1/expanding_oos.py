@@ -370,10 +370,12 @@ def build_panel(crsp_path, compustat_path,
     df['TURNOVER'] = np.log(df['monthly_dollar_vol'].clip(lower=1))
 
     # MARKNADSRISK (beta) & FORETAGSRISK (idiosyncratic vol)
-    # 12-month rolling CAPM regression per stock against S&P 500 (or fallback).
-    # We use 12 months to match VOL12's window — both measure annual risk.
-    BETA_WINDOW = 12
-    MIN_OBS = 8  # minimum valid observations within the window
+    # 24-month rolling CAPM regression per stock against S&P 500.
+    # 24 months is a compromise: long enough to stabilize the estimate
+    # (smaller sampling noise than 12 months), short enough to adapt to
+    # regime changes (faster than the original 36-month window).
+    BETA_WINDOW = 24
+    MIN_OBS = 18  # minimum valid observations within the window
     print(f"  Computing BETA/IVOL ({BETA_WINDOW}-month rolling)...")
 
     def _beta_ivol(g):
