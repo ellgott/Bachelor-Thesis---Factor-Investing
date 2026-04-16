@@ -157,7 +157,7 @@ print("  LOADING DATA (shared across all configurations)")
 print("="*70)
 
 base_model = ExpandingOOSModel()
-base_model.load_data(CRSP, COMP, MACRO, VIX, VVIX, FG)
+base_model.load_data(CRSP, COMP, MACRO, VIX, VVIX, FG, sp500_path=SP500)
 base_model.set_dt(DT)
 
 base_panel = base_model._panel.copy()
