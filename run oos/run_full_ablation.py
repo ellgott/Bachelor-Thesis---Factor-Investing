@@ -1,15 +1,18 @@
 """
-Full ablation study — 6 model configurations:
+Full ablation study — 6 model configurations.
 
-  1. Raw 18 factors (no interactions)
-  2. Raw 18 factors + interactions (18 × 9 = 162 interactions = 180 total)
-  3. Raw interactions ONLY (162 interactions, no base factors)
+RISK group now contains 4 risk measures: LEVERAGE, VOL12, MARKNADSRISK, FORETAGSRISK.
+This keeps the total number of groups at 8 (same regularization budget) while
+giving the RISK composite access to both firm-level and market-level risk info.
+
+  1. Raw 20 factors (no interactions)
+  2. Raw 20 + interactions (20 × 9 = 180 interactions = 200 total)
+  3. Raw interactions ONLY (180 interactions, no base factors)
   4. Grouped 8 factors (no interactions)
-  5. Grouped 8 factors + interactions (8 × 9 = 72 interactions = 80 total)
+  5. Grouped 8 + interactions (8 × 9 = 72 interactions = 80 total)
   6. Grouped interactions ONLY (72 interactions, no base groups)
 
-All: ElasticNet, 100 long, 100 short, dt=3, 50/50 split (126/126 months).
-Alpha tested against official Fama-French factors.
+All: ElasticNet, 100 long / 100 short, dt=3, 50/50 split, alpha vs official FF.
 """
 import sys
 import numpy as np
@@ -18,35 +21,36 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from V1.expanding_oos import ExpandingOOSModel
-from V1.factor_analysis import build_grouped_factors, run_alpha_test, log_alpha_to_mlflow
+from V1.factor_analysis import build_grouped_factors, run_alpha_test
 
-# ── Common settings ──
-CRSP       = "Data/crspv1.csv"
-COMP       = "Data/compustatv1.csv"
-MACRO      = "Data/macro_features.csv"
-VIX        = "Data/vix.csv"
-VVIX       = "Data/vvix.csv"
-FG         = "Data/fear-greed-index.csv"
-SP500      = "Data/sp500_prices_2004_2024.csv"
-FF_PATH    = "Data/ff_factors_official_2004_2024.csv"
-DT         = 3
-REG        = 'elasticnet'
-VAL_M      = 0
-LIVE_M     = 126
-REBAL      = 3
-N_LONG     = 100
-N_SHORT    = 100
+# ── Settings ──
+CRSP    = "Data/crspv1.csv"
+COMP    = "Data/compustatv1.csv"
+MACRO   = "Data/macro_features.csv"
+VIX     = "Data/vix.csv"
+VVIX    = "Data/vvix.csv"
+FG      = "Data/fear-greed-index.csv"
+SP500   = "Data/sp500_prices_2004_2024.csv"
+FF_PATH = "Data/ff_factors_official_2004_2024.csv"
 
-# The 18 raw factors (matching the grouped factor components + MARGIN)
-RAW_18 = [
-    'BM', 'EP', 'CFP',                                  # VALUE
-    'MOM12_1', 'MOM6_1',                                 # MOMENTUM
-    'ROA', 'OP', 'GP', 'MARGIN',                         # QUALITY (now with MARGIN)
-    'LOG_MCAP',                                          # SIZE
-    'ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC',  # GROWTH
-    'REV1',                                              # REVERSAL
-    'TURNOVER',                                          # LIQUIDITY
-    'LEVERAGE', 'VOL12',                                 # RISK
+DT       = 3
+REG      = 'elasticnet'
+VAL_M    = 0
+LIVE_M   = 126
+REBAL    = 3
+N_LONG   = 100
+N_SHORT  = 100
+
+# 20 raw factors: 18 original + MARKNADSRISK + FORETAGSRISK
+RAW_FACTORS = [
+    'BM', 'EP', 'CFP',                                              # VALUE
+    'MOM12_1', 'MOM6_1',                                             # MOMENTUM
+    'ROA', 'OP', 'GP', 'MARGIN',                                     # QUALITY
+    'LOG_MCAP',                                                      # SIZE
+    'ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC',        # GROWTH
+    'REV1',                                                          # REVERSAL
+    'TURNOVER',                                                      # LIQUIDITY
+    'LEVERAGE', 'VOL12', 'MARKNADSRISK', 'FORETAGSRISK',             # RISK (4 measures)
 ]
 
 INTERACT_SIGNALS = ['VIX', 'VVIX', 'VVIX_VIX',
@@ -54,10 +58,25 @@ INTERACT_SIGNALS = ['VIX', 'VVIX', 'VVIX_VIX',
                     'rate_change', 'ip_growth_yoy', 'unemployment_change']
 
 
+def safe_plot_cumulative(model, sp500_path=None):
+    """Call plot_cumulative with or without sp500_path, whichever the installed
+    version supports. Never crashes the run."""
+    try:
+        if sp500_path is not None:
+            try:
+                model.plot_cumulative(sp500_path=sp500_path)
+                return
+            except TypeError:
+                # Older version of plot_cumulative without sp500_path argument
+                pass
+        model.plot_cumulative()
+    except Exception as e:
+        print(f"  Plot skipped: {e}")
+
+
 def build_interactions(panel, base_factors, signals):
     """Build interaction terms between base factors and macro/sentiment signals."""
     interaction_cols = []
-    # Pre-compute factor z-scores
     fac_z_cols = {}
     for fac in base_factors:
         if fac not in panel.columns:
@@ -84,12 +103,11 @@ def build_interactions(panel, base_factors, signals):
 
         panel.drop(columns=[sig_z], inplace=True)
 
-    # Clean up factor z-score temp columns
     panel.drop(columns=list(fac_z_cols.values()), inplace=True, errors='ignore')
     return panel, interaction_cols
 
 
-def run_config(name, model, parametres, sp500_path=None):
+def run_config(name, model, parametres):
     """Run a single configuration and return metrics + alpha results."""
     print(f"\n{'#'*70}")
     print(f"  CONFIG: {name}")
@@ -97,14 +115,13 @@ def run_config(name, model, parametres, sp500_path=None):
     print(f"{'#'*70}")
 
     model.parametres = parametres
-    model.VIX_FACTORS = []  # Disable built-in interactions
+    model.VIX_FACTORS = []
     model.FRED_PAIRS = []
 
     model.run_oos(reg_type=REG, val_months=VAL_M,
                   live_months=LIVE_M, rebal_months=REBAL)
     model.build_portfolios(n_long=N_LONG, n_short=N_SHORT, rebal_months=REBAL)
 
-    # Metrics
     metrics = model.compute_metrics('live')
     if metrics:
         print(f"\n{'='*50}")
@@ -116,11 +133,9 @@ def run_config(name, model, parametres, sp500_path=None):
             else:
                 print(f"  {k:<25s}: {v}")
 
-    # Plots
-    model.plot_cumulative(sp500_path=sp500_path)
+    safe_plot_cumulative(model, sp500_path=SP500)
     model.feature_importance(top_n=20)
 
-    # Alpha tests (both long-only and long/short)
     print(f"\n  ── Alpha Test: Long/Short ──")
     results_ls = run_alpha_test(model, period='live', use_ls=True, ff_path=FF_PATH)
 
@@ -144,116 +159,91 @@ print("  LOADING DATA (shared across all configurations)")
 print("="*70)
 
 base_model = ExpandingOOSModel()
-base_model.load_data(CRSP, COMP, MACRO, VIX, VVIX, FG)
+base_model.load_data(CRSP, COMP, MACRO, VIX, VVIX, FG, sp500_path=SP500)
 base_model.set_dt(DT)
 
-# Save a clean copy of the panel before any modifications
 base_panel = base_model._panel.copy()
 
-# Pre-build grouped factors on a separate copy
+# Pre-build grouped factors (9 groups incl. SYSTEMATIC_RISK)
 grouped_panel = base_panel.copy()
 grouped_panel, grouped_cols = build_grouped_factors(grouped_panel)
 
-# Pre-build raw interactions on a separate copy
+# Pre-build raw interactions (19 factors)
 raw_interact_panel = base_panel.copy()
-raw_factors_available = [f for f in RAW_18 if f in raw_interact_panel.columns]
+raw_factors_available = [f for f in RAW_FACTORS if f in raw_interact_panel.columns]
 raw_interact_panel, raw_interaction_cols = build_interactions(
     raw_interact_panel, raw_factors_available, INTERACT_SIGNALS)
 
-# Pre-build grouped interactions on the grouped panel
+# Pre-build grouped interactions (9 groups)
 grouped_interact_panel = grouped_panel.copy()
 grouped_interact_panel, grp_interaction_cols = build_interactions(
     grouped_interact_panel, grouped_cols, INTERACT_SIGNALS)
 
 print(f"\nRaw factors available: {len(raw_factors_available)}")
-print(f"Raw interaction cols: {len(raw_interaction_cols)}")
-print(f"Grouped cols: {len(grouped_cols)}")
-print(f"Grouped interaction cols: {len(grp_interaction_cols)}")
+print(f"Raw interaction cols:  {len(raw_interaction_cols)}")
+print(f"Groups:                {len(grouped_cols)} → {grouped_cols}")
+print(f"Grouped interactions:  {len(grp_interaction_cols)}")
 
 all_results = []
 
 # ══════════════════════════════════════════════════════════
-# CONFIG 1: Raw 18 factors (no interactions)
+# CONFIG 1: Raw 20 factors (no interactions)
 # ══════════════════════════════════════════════════════════
 model = ExpandingOOSModel()
 model._panel = base_panel.copy()
 model.dt = DT
-result = run_config(
-    "1. Raw 18 factors",
-    model,
-    raw_factors_available,
-    sp500_path=SP500,
-)
+result = run_config("1. Raw 20 factors", model, raw_factors_available)
 all_results.append(result)
 
 # ══════════════════════════════════════════════════════════
-# CONFIG 2: Raw 18 factors + interactions (180 total)
+# CONFIG 2: Raw 20 + interactions
 # ══════════════════════════════════════════════════════════
 model = ExpandingOOSModel()
 model._panel = raw_interact_panel.copy()
 model.dt = DT
 result = run_config(
-    "2. Raw 18 + interactions",
-    model,
+    "2. Raw 20 + interactions", model,
     raw_factors_available + raw_interaction_cols,
-    sp500_path=SP500,
 )
 all_results.append(result)
 
 # ══════════════════════════════════════════════════════════
-# CONFIG 3: Raw interactions ONLY (no base factors)
+# CONFIG 3: Raw interactions only
 # ══════════════════════════════════════════════════════════
 model = ExpandingOOSModel()
 model._panel = raw_interact_panel.copy()
 model.dt = DT
-result = run_config(
-    "3. Raw interactions only",
-    model,
-    raw_interaction_cols,
-    sp500_path=SP500,
-)
+result = run_config("3. Raw interactions only", model, raw_interaction_cols)
 all_results.append(result)
 
 # ══════════════════════════════════════════════════════════
-# CONFIG 4: Grouped 8 factors (no interactions)
+# CONFIG 4: Grouped 8 factors
 # ══════════════════════════════════════════════════════════
 model = ExpandingOOSModel()
 model._panel = grouped_panel.copy()
 model.dt = DT
-result = run_config(
-    "4. Grouped 8 factors",
-    model,
-    grouped_cols,
-    sp500_path=SP500,
-)
+result = run_config("4. Grouped 8 factors", model, grouped_cols)
 all_results.append(result)
 
 # ══════════════════════════════════════════════════════════
-# CONFIG 5: Grouped 8 factors + interactions (80 total)
+# CONFIG 5: Grouped 8 + interactions
 # ══════════════════════════════════════════════════════════
 model = ExpandingOOSModel()
 model._panel = grouped_interact_panel.copy()
 model.dt = DT
 result = run_config(
-    "5. Grouped 8 + interactions",
-    model,
+    "5. Grouped 8 + interactions", model,
     grouped_cols + grp_interaction_cols,
-    sp500_path=SP500,
 )
 all_results.append(result)
 
 # ══════════════════════════════════════════════════════════
-# CONFIG 6: Grouped interactions ONLY (no base groups)
+# CONFIG 6: Grouped interactions only
 # ══════════════════════════════════════════════════════════
 model = ExpandingOOSModel()
 model._panel = grouped_interact_panel.copy()
 model.dt = DT
-result = run_config(
-    "6. Grouped interactions only",
-    model,
-    grp_interaction_cols,
-    sp500_path=SP500,
-)
+result = run_config("6. Grouped interactions only", model, grp_interaction_cols)
 all_results.append(result)
 
 
@@ -264,21 +254,19 @@ print("\n\n" + "█" * 70)
 print("  FINAL COMPARISON — ALL 6 CONFIGURATIONS")
 print("█" * 70)
 
-# Performance table
 print(f"\n{'─'*100}")
-print(f"  {'Configuration':<30s} {'Feat':>5s} {'Sharpe':>8s} {'Ann.Ret':>9s} "
+print(f"  {'Configuration':<32s} {'Feat':>5s} {'Sharpe':>8s} {'Ann.Ret':>9s} "
       f"{'MaxDD':>8s} {'IC':>8s} {'HitRate':>8s}")
 print(f"{'─'*100}")
 for r in all_results:
     m = r['metrics'] or {}
-    print(f"  {r['name']:<30s} {r['n_features']:>5d} "
+    print(f"  {r['name']:<32s} {r['n_features']:>5d} "
           f"{m.get('Sharpe', 0):>8.3f} {m.get('Ann_Return', 0):>8.1%} "
           f"{m.get('Max_Drawdown', 0):>8.1%} {m.get('Mean_IC', 0):>+8.4f} "
           f"{m.get('Hit_Rate', 0):>7.1%}")
 
-# Alpha table
 print(f"\n{'─'*100}")
-print(f"  {'Configuration':<30s} │ {'L-Only α':>10s} {'t':>6s} {'Sig':>5s} "
+print(f"  {'Configuration':<32s} │ {'L-Only α':>10s} {'t':>6s} {'Sig':>5s} "
       f"│ {'L/S α':>10s} {'t':>6s} {'Sig':>5s}")
 print(f"{'─'*100}")
 for r in all_results:
@@ -299,7 +287,7 @@ for r in all_results:
     else:
         ls_a, ls_t, ls_s = 0, 0, '—'
 
-    print(f"  {r['name']:<30s} │ {lo_a:>+10.2%} {lo_t:>+6.2f} {lo_s:>5s} "
+    print(f"  {r['name']:<32s} │ {lo_a:>+10.2%} {lo_t:>+6.2f} {lo_s:>5s} "
           f"│ {ls_a:>+10.2%} {ls_t:>+6.2f} {ls_s:>5s}")
 
 print(f"\n{'─'*100}")
