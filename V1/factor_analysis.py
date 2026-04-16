@@ -43,8 +43,8 @@ FACTOR_GROUPS = {
     'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC'], # Asset + sales + earnings growth
     'REVERSAL':  ['REV1'],                                       # Short-term reversal
     'LIQUIDITY': ['TURNOVER'],                                   # Trading activity
-    'RISK':      ['LEVERAGE', 'VOL12'],
-                                          
+    'RISK':      ['LEVERAGE', 'VOL12'],                          # Financial + total volatility
+    'BETA':      ['MARKNADSRISK'],                               # CAPM beta (36-mo rolling)
 }
 
 SIGN_FLIP = {
@@ -52,6 +52,9 @@ SIGN_FLIP = {
     'VOL12': -1,
     'LOG_MCAP': -1,
     'CAPALLOC': -1,         # Issuance dilutes → flip
+    # Note: MARKNADSRISK is NOT flipped. CAPM predicts high beta → high return
+    # (positive coefficient), but empirically "betting against beta" (Frazzini
+    # & Pedersen, 2014) suggests the opposite. We let ElasticNet decide the sign.
 }
 
 
