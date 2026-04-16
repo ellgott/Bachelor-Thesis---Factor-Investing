@@ -28,7 +28,6 @@ from sklearn.linear_model import (
 import warnings, time, gc
 
 from V1.test_v1_class import FactorInvestingModel
-from V1.Parametrar_enum import Factors, Macro, Sentiment
 
 warnings.filterwarnings("ignore")
 
