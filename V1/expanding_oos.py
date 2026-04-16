@@ -28,6 +28,7 @@ from sklearn.linear_model import (
 import warnings, time, gc
 
 from V1.test_v1_class import FactorInvestingModel
+from V1.Parametrar_enum import Factors, Macro, Sentiment
 
 warnings.filterwarnings("ignore")
 
@@ -164,9 +165,9 @@ def build_panel(crsp_path, compustat_path,
                   .groupby(['PERMNO', 'ym'])['dollar_vol']
                   .sum().rename('monthly_dollar_vol').reset_index())
 
-    # Last trading day: market cap, ticker, cusip
+    # Last trading day: market cap, ticker, cusip, industry
     id_cols = ['PERMNO', 'ym', 'market_cap', 'SHROUT', 'prc_abs']
-    for c in ['TICKER', 'COMNAM', 'NCUSIP']:
+    for c in ['TICKER', 'COMNAM', 'NCUSIP', 'SICCD']:
         if c in crsp.columns:
             id_cols.append(c)
     last_day = (crsp.sort_values(['PERMNO', 'date'])
@@ -189,18 +190,19 @@ def build_panel(crsp_path, compustat_path,
                .sort_values(['stock_id', 'date'])
                .reset_index(drop=True))
 
-    # Equal-weighted market return (benchmark for model)
+    # Industry classification: 2-digit SIC code
+    if 'SICCD' in monthly.columns:
+        monthly['SICCD'] = pd.to_numeric(monthly['SICCD'], errors='coerce')
+        monthly['industry'] = (monthly['SICCD'] // 100).astype('Int64')
+        n_ind = monthly['industry'].nunique()
+        print(f"  Industry groups (2-digit SIC): {n_ind}")
+    else:
+        monthly['industry'] = 0
+        print("  WARNING: No SICCD found — industry-adjusted z-scoring disabled")
+
+    # Equal-weighted market return (benchmark)
     mkt = monthly.groupby('date')['ret'].mean().rename('mkt_ret').reset_index()
     monthly = monthly.merge(mkt, on='date', how='left')
-
-    # Value-weighted market return (for proper FF factor construction)
-    def _vw_ret(g):
-        w = g['market_cap'] / g['market_cap'].sum()
-        return (w * g['ret']).sum()
-    mkt_vw = (monthly.dropna(subset=['market_cap', 'ret'])
-              .groupby('date').apply(_vw_ret)
-              .rename('mkt_ret_vw').reset_index())
-    monthly = monthly.merge(mkt_vw, on='date', how='left')
 
     print(f"  Monthly panel: {len(monthly):,} rows, "
           f"{monthly['stock_id'].nunique():,} stocks, "
@@ -501,16 +503,58 @@ class ExpandingOOSModel(FactorInvestingModel):
     # ───────────────────────────────────────────────────────────
 
     def _zscore(self, df, factors):
-        """Cross-sectional z-score each factor per month. No future data leaks."""
+        """
+        Industry-adjusted cross-sectional z-score per month.
+
+        For each factor, z-scores within (date, industry) groups.
+        If a group has fewer than 20 stocks, falls back to the full
+        cross-section for that month to avoid noisy estimates.
+
+        Macro/sentiment factors (identical for all stocks) are z-scored
+        across the full cross-section since industry adjustment is meaningless.
+        """
         z_cols = []
+        has_industry = 'industry' in df.columns and df['industry'].nunique() > 1
+
+        # Factors that should NOT be industry-adjusted (same value for all stocks)
+        no_industry = set(self.MACRO_FACTORS + self.SENTIMENT_FACTORS)
+
         for f in factors:
             if f not in df.columns:
                 continue
             zc = f'z_{f}'
-            grouped = df.groupby('date')[f]
-            df[zc] = (df[f] - grouped.transform('mean')) / grouped.transform('std')
+
+            if has_industry and f not in no_industry:
+                # Industry-adjusted: z-score within (date, industry)
+                grp = df.groupby(['date', 'industry'])[f]
+                grp_count = grp.transform('count')
+                grp_mean = grp.transform('mean')
+                grp_std = grp.transform('std')
+
+                # Fallback: if industry group has < 20 stocks, use full cross-section
+                full_grp = df.groupby('date')[f]
+                full_mean = full_grp.transform('mean')
+                full_std = full_grp.transform('std')
+
+                use_industry = grp_count >= 20
+                mean = np.where(use_industry, grp_mean, full_mean)
+                std = np.where(use_industry, grp_std, full_std)
+                std = np.where(std < 1e-12, 1.0, std)  # avoid division by zero
+
+                df[zc] = (df[f] - mean) / std
+            else:
+                # Standard cross-sectional z-score
+                grouped = df.groupby('date')[f]
+                df[zc] = (df[f] - grouped.transform('mean')) / grouped.transform('std')
+
             df[zc] = df[zc].replace([np.inf, -np.inf], np.nan).fillna(0)
             z_cols.append(zc)
+
+        if has_industry:
+            print(f"  Z-scoring: industry-adjusted (fallback <20 stocks)")
+        else:
+            print(f"  Z-scoring: full cross-section (no industry data)")
+
         return df, z_cols
 
     def _add_interactions(self, df, z_cols):
@@ -986,106 +1030,82 @@ class ExpandingOOSModel(FactorInvestingModel):
 
     def log_to_mlflow(self, experiment_name='V1 Evaluation',
                       run_name=None, period='live'):
-        """Log metrics to MLflow. Silently skips if MLflow is unavailable or broken."""
+        """Log metrics to MLflow in the same format as the group's runs."""
         try:
             import mlflow
         except ImportError:
+            print("MLflow not installed. Run: pip install mlflow")
             return
 
-        try:
-            metrics = self.compute_metrics(period)
-            if not metrics:
-                return
+        metrics = self.compute_metrics(period)
+        if not metrics:
+            print("No metrics to log.")
+            return
 
-            reg = self._reg_type or 'unknown'
-            if run_name is None:
-                run_name = f"{reg} Evaluation"
+        reg = self._reg_type or 'unknown'
+        if run_name is None:
+            run_name = f"{reg} Evaluation"
 
-            params = {
-                'Regression type': reg,
-                'Months predicted ahead': str(self.dt),
-                'Training parametres': str(self.parametres[:20]),
-                'Test dates': f"{period} period - expanding window",
-                'N_features': str(len(self._features)),
-                'N_stocks': str(self._panel['stock_id'].nunique()) if self._panel is not None else '?',
-            }
+        params = {
+            'Regression type': reg,
+            'Months predicted ahead': str(self.dt),
+            'Training parametres': str(self.parametres[:20]),
+            'Test dates': f"{period} period - expanding window",
+            'N_features': str(len(self._features)),
+            'N_stocks': str(self._panel['stock_id'].nunique()) if self._panel is not None else '?',
+        }
 
-            mlflow.set_experiment(experiment_name)
-            with mlflow.start_run(run_name=run_name):
-                for k, v in params.items():
-                    mlflow.log_param(k, v)
-                mlflow.set_tag('method', 'expanding_window')
-                mlflow.set_tag('period', period)
-                for k, v in metrics.items():
-                    if isinstance(v, (int, float)) and np.isfinite(v):
-                        mlflow.log_metric(k, v)
+        mlflow.set_experiment(experiment_name)
+        with mlflow.start_run(run_name=run_name):
+            for k, v in params.items():
+                mlflow.log_param(k, v)
+            mlflow.set_tag('method', 'expanding_window')
+            mlflow.set_tag('period', period)
+            for k, v in metrics.items():
+                if isinstance(v, (int, float)) and np.isfinite(v):
+                    mlflow.log_metric(k, v)
 
-                if self._coef_history:
-                    coef_df = pd.DataFrame(self._coef_history)
-                    for col in [c for c in coef_df.columns if c not in ['date', 'period']]:
-                        vals = coef_df[col].values
-                        name = col.replace('z_', '')
-                        mlflow.log_metric(f"importance_{name}", float(np.mean(np.abs(vals))))
-                        mlflow.log_metric(f"survival_{name}", float(np.mean(vals != 0) * 100))
+            # Log feature importance as metrics (importance_FACTOR = mean |coef|)
+            if self._coef_history:
+                coef_df = pd.DataFrame(self._coef_history)
+                for col in [c for c in coef_df.columns if c not in ['date', 'period']]:
+                    vals = coef_df[col].values
+                    name = col.replace('z_', '')
+                    mlflow.log_metric(f"importance_{name}", float(np.mean(np.abs(vals))))
+                    mlflow.log_metric(f"survival_{name}", float(np.mean(vals != 0) * 100))
 
-                if hasattr(self, '_oos_df') and self._oos_df is not None:
-                    df = self._oos_df
-                    for f in self._features:
-                        if f not in df.columns:
+            # Log univariate IC per factor (IC_FACTOR = mean monthly correlation)
+            if hasattr(self, '_oos_df') and self._oos_df is not None:
+                df = self._oos_df
+                for f in self._features:
+                    if f not in df.columns:
+                        continue
+                    monthly_ics = []
+                    for _, g in df.dropna(subset=[f, 'fwd_ret']).groupby('date'):
+                        if len(g) < 10:
                             continue
-                        monthly_ics = []
-                        for _, g in df.dropna(subset=[f, 'fwd_ret']).groupby('date'):
-                            if len(g) < 10:
-                                continue
-                            ic = g[f].corr(g['fwd_ret'])
-                            if np.isfinite(ic):
-                                monthly_ics.append(ic)
-                        if monthly_ics:
-                            name = f.replace('z_', '')
-                            mlflow.log_metric(f"IC_{name}", float(np.mean(monthly_ics)))
-                            ic_std = np.std(monthly_ics)
-                            if ic_std > 0:
-                                mlflow.log_metric(f"ICIR_{name}", float(np.mean(monthly_ics) / ic_std))
+                        ic = g[f].corr(g['fwd_ret'])
+                        if np.isfinite(ic):
+                            monthly_ics.append(ic)
+                    if monthly_ics:
+                        name = f.replace('z_', '')
+                        mlflow.log_metric(f"IC_{name}", float(np.mean(monthly_ics)))
+                        ic_std = np.std(monthly_ics)
+                        if ic_std > 0:
+                            mlflow.log_metric(f"ICIR_{name}", float(np.mean(monthly_ics) / ic_std))
 
-            print(f"  MLflow logged: '{run_name}' ({reg}, {period})")
-        except Exception as e:
-            print(f"  MLflow skipped: {e}")
+        print(f"  MLflow logged: '{run_name}' ({reg}, {period})")
 
     # ───────────────────────────────────────────────────────────
     # PLOTS
     # ───────────────────────────────────────────────────────────
 
-    def plot_cumulative(self, sp500_path=None):
-        """Plot cumulative returns for long and long/short portfolios.
-
-        Args:
-            sp500_path: Optional path to S&P 500 daily price CSV with
-                        'Date' and 'Adj Close' columns. If provided,
-                        the S&P 500 total return is plotted as a benchmark.
-        """
+    def plot_cumulative(self):
+        """Plot cumulative returns for long and long/short portfolios."""
         periods = [p for p in ['val', 'live'] if p in self._portfolios]
         if not periods:
             print("No portfolios to plot.")
             return
-
-        # Load S&P 500 benchmark if provided
-        sp500_monthly = None
-        if sp500_path is not None:
-            try:
-                sp = pd.read_csv(sp500_path)
-                sp['Date'] = pd.to_datetime(sp['Date'])
-                price_col = 'Adj Close' if 'Adj Close' in sp.columns else 'Close'
-                sp[price_col] = pd.to_numeric(sp[price_col], errors='coerce')
-                sp = sp.dropna(subset=[price_col]).sort_values('Date')
-                sp['ym'] = sp['Date'].dt.to_period('M')
-                # Monthly return from last trading day prices
-                sp_month = sp.groupby('ym').last().reset_index()
-                sp_month['sp500_ret'] = sp_month[price_col].pct_change()
-                sp_month['date'] = sp_month['ym'].dt.to_timestamp('M')
-                sp500_monthly = sp_month[['date', 'sp500_ret']].dropna()
-                print(f"  S&P 500 benchmark loaded: {len(sp500_monthly)} months")
-            except Exception as e:
-                print(f"  Could not load S&P 500 benchmark: {e}")
 
         reg = (self._reg_type or '').upper()
         fig, axes = plt.subplots(1, len(periods), figsize=(8 * len(periods), 5))
@@ -1098,19 +1118,6 @@ class ExpandingOOSModel(FactorInvestingModel):
             ax.plot(p['date'], (1 + p['long_ret']).cumprod(), label='Long', lw=2)
             ax.plot(p['date'], (1 + p['ls_ret']).cumprod(),
                     label='Long/Short', lw=1.5, ls='--')
-
-            # Add S&P 500 benchmark
-            if sp500_monthly is not None:
-                port_dates = pd.to_datetime(p['date'])
-                sp_aligned = sp500_monthly[
-                    (sp500_monthly['date'] >= port_dates.min()) &
-                    (sp500_monthly['date'] <= port_dates.max())
-                ].sort_values('date')
-                if len(sp_aligned) > 0:
-                    ax.plot(sp_aligned['date'],
-                            (1 + sp_aligned['sp500_ret']).cumprod(),
-                            label='S&P 500', lw=1.5, ls=':', color='gray')
-
             ax.set_title(f'{reg} — {title}')
             ax.set_ylabel('Growth (1 kr)')
             ax.legend()
