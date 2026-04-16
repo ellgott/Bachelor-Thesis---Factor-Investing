@@ -115,7 +115,8 @@ def _load_sentiment_file(path, date_col, value_col, name):
 
 
 def build_panel(crsp_path, compustat_path,
-                macro_path=None, vix_path=None, vvix_path=None, fg_path=None):
+                macro_path=None, vix_path=None, vvix_path=None, fg_path=None,
+                sp500_path=None):
     """
     Build a complete stock-month panel from raw CRSP + Compustat CSVs.
 
@@ -126,6 +127,9 @@ def build_panel(crsp_path, compustat_path,
         4. Merge sentiment data (VIX, VVIX, Fear & Greed) if provided
         5. Compute all stock-level factors (BM, EP, MOM12_1, etc.)
         6. Compute forward returns for prediction target
+
+    If sp500_path is provided, uses the S&P 500 index as the market return
+    for beta calculations instead of the equal-weighted average of panel stocks.
 
     Returns:
         pd.DataFrame  –  one row per (stock, month)
@@ -189,9 +193,39 @@ def build_panel(crsp_path, compustat_path,
                .sort_values(['stock_id', 'date'])
                .reset_index(drop=True))
 
-    # Equal-weighted market return (benchmark)
-    mkt = monthly.groupby('date')['ret'].mean().rename('mkt_ret').reset_index()
-    monthly = monthly.merge(mkt, on='date', how='left')
+    # Market return for beta calculations.
+    # If sp500_path is provided, use S&P 500 index (theoretically correct
+    # for CAPM beta). Otherwise fall back to equal-weighted average of panel.
+    if sp500_path is not None:
+        try:
+            sp = pd.read_csv(sp500_path)
+            # Detect date column
+            date_col = next((c for c in ['Date', 'date', 'DATE'] if c in sp.columns), None)
+            # Detect price column (prefer Adj Close)
+            price_col = next((c for c in ['Adj Close', 'Close', 'close', 'adj_close']
+                              if c in sp.columns), None)
+            if date_col is None or price_col is None:
+                raise ValueError(f"SP500 file missing date/price columns. Got: {list(sp.columns)}")
+
+            sp[date_col] = pd.to_datetime(sp[date_col])
+            sp = sp.sort_values(date_col)
+            # Monthly: last price of each month
+            sp['ym'] = sp[date_col].dt.to_period('M')
+            sp_monthly = sp.groupby('ym')[price_col].last().reset_index()
+            sp_monthly['mkt_ret'] = sp_monthly[price_col].pct_change()
+            sp_monthly['date'] = sp_monthly['ym'].dt.to_timestamp('M')
+            sp_monthly = sp_monthly[['date', 'mkt_ret']].dropna()
+            monthly = monthly.merge(sp_monthly, on='date', how='left')
+            print(f"  Market return: S&P 500 from {sp_monthly['date'].min():%Y-%m} "
+                  f"to {sp_monthly['date'].max():%Y-%m} ({len(sp_monthly)} months)")
+        except Exception as e:
+            print(f"  WARNING: Could not load S&P 500 ({e}), using equal-weighted average")
+            mkt = monthly.groupby('date')['ret'].mean().rename('mkt_ret').reset_index()
+            monthly = monthly.merge(mkt, on='date', how='left')
+    else:
+        # Equal-weighted market return (fallback benchmark)
+        mkt = monthly.groupby('date')['ret'].mean().rename('mkt_ret').reset_index()
+        monthly = monthly.merge(mkt, on='date', how='left')
 
     print(f"  Monthly panel: {len(monthly):,} rows, "
           f"{monthly['stock_id'].nunique():,} stocks, "
@@ -336,9 +370,11 @@ def build_panel(crsp_path, compustat_path,
     df['TURNOVER'] = np.log(df['monthly_dollar_vol'].clip(lower=1))
 
     # MARKNADSRISK (beta) & FORETAGSRISK (idiosyncratic vol)
-    # 36-month rolling CAPM regression per stock
-    BETA_WINDOW = 36
-    print("  Computing BETA/IVOL (36-month rolling)...")
+    # 12-month rolling CAPM regression per stock against S&P 500 (or fallback).
+    # We use 12 months to match VOL12's window — both measure annual risk.
+    BETA_WINDOW = 12
+    MIN_OBS = 8  # minimum valid observations within the window
+    print(f"  Computing BETA/IVOL ({BETA_WINDOW}-month rolling)...")
 
     def _beta_ivol(g):
         g = g.sort_values('date').reset_index(drop=True)
@@ -351,7 +387,7 @@ def build_panel(crsp_path, compustat_path,
             y = ret_v[i - BETA_WINDOW:i]
             x = mkt_v[i - BETA_WINDOW:i]
             mask = np.isfinite(y) & np.isfinite(x)
-            if mask.sum() < 20:
+            if mask.sum() < MIN_OBS:
                 continue
             yc, xc = y[mask], x[mask]
             cov_mat = np.cov(xc, yc, ddof=1)
@@ -463,15 +499,22 @@ class ExpandingOOSModel(FactorInvestingModel):
     # ───────────────────────────────────────────────────────────
 
     def load_data(self, crsp_path, compustat_path,
-                  macro_path=None, vix_path=None, vvix_path=None, fg_path=None):
+                  macro_path=None, vix_path=None, vvix_path=None, fg_path=None,
+                  sp500_path=None):
         """
         Load and build the panel from raw CSV files.
         Call this instead of chooseParametres() + buildFloatMatrice().
+
+        If sp500_path is provided, uses S&P 500 index returns for CAPM beta
+        calculations (instead of equal-weighted panel average).
         """
         self._panel = build_panel(
             crsp_path, compustat_path, macro_path,
-            vix_path, vvix_path, fg_path
+            vix_path, vvix_path, fg_path,
+            sp500_path=sp500_path,
         )
+        # Store for later use (e.g. plotting as benchmark)
+        self._sp500_path = sp500_path
         # Set parameter list to whichever factors actually exist in the panel
         all_factors = self.STOCK_FACTORS + self.MACRO_FACTORS + self.SENTIMENT_FACTORS
         self.parametres = [f for f in all_factors if f in self._panel.columns]
@@ -1055,12 +1098,35 @@ class ExpandingOOSModel(FactorInvestingModel):
     # PLOTS
     # ───────────────────────────────────────────────────────────
 
-    def plot_cumulative(self):
-        """Plot cumulative returns for long and long/short portfolios."""
+    def plot_cumulative(self, sp500_path=None):
+        """Plot cumulative returns for long and long/short portfolios,
+        with optional S&P 500 benchmark overlay."""
         periods = [p for p in ['val', 'live'] if p in self._portfolios]
         if not periods:
             print("No portfolios to plot.")
             return
+
+        # Resolve S&P 500 path: arg > stored from load_data > None
+        sp_path = sp500_path or getattr(self, '_sp500_path', None)
+
+        # Load S&P 500 benchmark if available
+        sp500_data = None
+        if sp_path:
+            try:
+                sp = pd.read_csv(sp_path)
+                date_col = next((c for c in ['Date', 'date', 'DATE'] if c in sp.columns), None)
+                price_col = next((c for c in ['Adj Close', 'Close', 'close', 'adj_close']
+                                  if c in sp.columns), None)
+                if date_col and price_col:
+                    sp[date_col] = pd.to_datetime(sp[date_col])
+                    sp = sp.sort_values(date_col)
+                    sp['ym'] = sp[date_col].dt.to_period('M')
+                    sp_monthly = sp.groupby('ym')[price_col].last().reset_index()
+                    sp_monthly['date'] = sp_monthly['ym'].dt.to_timestamp('M')
+                    sp_monthly['ret'] = sp_monthly[price_col].pct_change()
+                    sp500_data = sp_monthly[['date', 'ret']].dropna()
+            except Exception as e:
+                print(f"  S&P 500 benchmark could not be loaded: {e}")
 
         reg = (self._reg_type or '').upper()
         fig, axes = plt.subplots(1, len(periods), figsize=(8 * len(periods), 5))
@@ -1073,6 +1139,20 @@ class ExpandingOOSModel(FactorInvestingModel):
             ax.plot(p['date'], (1 + p['long_ret']).cumprod(), label='Long', lw=2)
             ax.plot(p['date'], (1 + p['ls_ret']).cumprod(),
                     label='Long/Short', lw=1.5, ls='--')
+
+            # Overlay S&P 500 benchmark aligned to the period's dates
+            if sp500_data is not None:
+                period_start = p['date'].min()
+                period_end = p['date'].max()
+                sp_aligned = sp500_data[
+                    (sp500_data['date'] >= period_start) &
+                    (sp500_data['date'] <= period_end)
+                ].copy()
+                if len(sp_aligned) > 0:
+                    ax.plot(sp_aligned['date'],
+                            (1 + sp_aligned['ret']).cumprod(),
+                            label='S&P 500', lw=1.5, ls=':', color='gray')
+
             ax.set_title(f'{reg} — {title}')
             ax.set_ylabel('Growth (1 kr)')
             ax.legend()
