@@ -270,6 +270,9 @@ def compute_portfolio_metrics(
 
     if portfolio_df is None or len(portfolio_df) == 0:
         return {
+            "Mean_Period_Return": np.nan,
+            "Mean_Monthly_Equivalent_Return": np.nan,
+            "Realized_Monthly_Compound_Return": np.nan,
             "Ann_Return": np.nan,
             "Volatility": np.nan,
             "Sharpe": np.nan,
@@ -286,6 +289,9 @@ def compute_portfolio_metrics(
 
     if len(rets) == 0:
         return {
+            "Mean_Period_Return": np.nan,
+            "Mean_Monthly_Equivalent_Return": np.nan,
+            "Realized_Monthly_Compound_Return": np.nan,
             "Ann_Return": np.nan,
             "Volatility": np.nan,
             "Sharpe": np.nan,
@@ -300,16 +306,26 @@ def compute_portfolio_metrics(
     mean_ret = rets.mean()
     vol = rets.std(ddof=1)
 
+    # Ekvivalent månadsavkastning för varje periodreturn
+    valid_monthly = (1 + rets) > 0
+    monthly_equiv_rets = pd.Series(np.nan, index=rets.index, dtype=float)
+    monthly_equiv_rets.loc[valid_monthly] = (1 + rets.loc[valid_monthly]) ** (1 / dt_months) - 1
+    mean_monthly_equiv_ret = monthly_equiv_rets.mean()
+
     # Geometriskt annualiserad avkastning från faktisk realiserad portföljbana
-    cumulative_return = (1 + rets).prod() # Om någon return är mindre än -1 (till följd av hävstång, shorting), har portföljens värde gått förlorad
+    cumulative_return = (1 + rets).prod()
     n_periods = len(rets)
+    total_months = n_periods * dt_months
 
     if n_periods == 0:
         ann_return = np.nan
-    elif cumulative_return <= 0: # Skickar tillbaka ett giltigt värde isåfall
+        realized_monthly_compound_ret = np.nan
+    elif cumulative_return <= 0:
         ann_return = -1
+        realized_monthly_compound_ret = np.nan
     else:
         ann_return = cumulative_return ** (periods_per_year / n_periods) - 1
+        realized_monthly_compound_ret = cumulative_return ** (1 / total_months) - 1
     
     ann_vol = vol * np.sqrt(periods_per_year)
 
@@ -326,6 +342,9 @@ def compute_portfolio_metrics(
     hit_rate = (rets > 0).mean()
 
     return {
+        "Mean_Period_Return": mean_ret,
+        "Mean_Monthly_Equivalent_Return": mean_monthly_equiv_ret,
+        "Realized_Monthly_Compound_Return": realized_monthly_compound_ret,
         "Ann_Return": ann_return,
         "Volatility": ann_vol,
         "Sharpe": sharpe,
@@ -358,6 +377,9 @@ def make_validation_row(model_name, reg_metrics, ic_metrics, portfolio_metrics):
         "IC_Months": ic_metrics.get("IC_Months", np.nan),
 
         # Portfolio metrics
+        "Mean_Period_Return": portfolio_metrics.get("Mean_Period_Return", np.nan),
+        "Mean_Monthly_Equivalent_Return": portfolio_metrics.get("Mean_Monthly_Equivalent_Return", np.nan),
+        "Realized_Monthly_Compound_Return": portfolio_metrics.get("Realized_Monthly_Compound_Return", np.nan),
         "Ann_Return": portfolio_metrics.get("Ann_Return", np.nan),
         "Volatility": portfolio_metrics.get("Volatility", np.nan),
         "Sharpe": portfolio_metrics.get("Sharpe", np.nan),
@@ -527,6 +549,9 @@ def extract_ic_table(results_df):
 def extract_portfolio_table(results_df):
     cols = [
         "Model",
+        "Mean_Period_Return",
+        "Mean_Monthly_Equivalent_Return",
+        "Realized_Monthly_Compound_Return",
         "Ann_Return",
         "Volatility",
         "Sharpe",
