@@ -189,16 +189,6 @@ def build_panel(crsp_path, compustat_path,
                .sort_values(['stock_id', 'date'])
                .reset_index(drop=True))
 
-    # Industry classification: 2-digit SIC code
-    if 'SICCD' in monthly.columns:
-        monthly['SICCD'] = pd.to_numeric(monthly['SICCD'], errors='coerce')
-        monthly['industry'] = (monthly['SICCD'] // 100).astype('Int64')
-        n_ind = monthly['industry'].nunique()
-        print(f"  Industry groups (2-digit SIC): {n_ind}")
-    else:
-        monthly['industry'] = 0
-        print("  WARNING: No SICCD found — industry-adjusted z-scoring disabled")
-
     # Equal-weighted market return (benchmark)
     mkt = monthly.groupby('date')['ret'].mean().rename('mkt_ret').reset_index()
     monthly = monthly.merge(mkt, on='date', how='left')
@@ -503,57 +493,23 @@ class ExpandingOOSModel(FactorInvestingModel):
 
     def _zscore(self, df, factors):
         """
-        Industry-adjusted cross-sectional z-score per month.
+        Cross-sectional z-score per month.
 
-        For each factor, z-scores within (date, industry) groups.
-        If a group has fewer than 20 stocks, falls back to the full
-        cross-section for that month to avoid noisy estimates.
-
-        Macro/sentiment factors (identical for all stocks) are z-scored
-        across the full cross-section since industry adjustment is meaningless.
+        For each factor, standardize values against the full cross-section
+        in each month so that features are on a comparable scale.
         """
         z_cols = []
-        has_industry = 'industry' in df.columns and df['industry'].nunique() > 1
-
-        # Factors that should NOT be industry-adjusted (same value for all stocks)
-        no_industry = set(self.MACRO_FACTORS + self.SENTIMENT_FACTORS)
 
         for f in factors:
             if f not in df.columns:
                 continue
             zc = f'z_{f}'
-
-            if has_industry and f not in no_industry:
-                # Industry-adjusted: z-score within (date, industry)
-                grp = df.groupby(['date', 'industry'])[f]
-                grp_count = grp.transform('count')
-                grp_mean = grp.transform('mean')
-                grp_std = grp.transform('std')
-
-                # Fallback: if industry group has < 20 stocks, use full cross-section
-                full_grp = df.groupby('date')[f]
-                full_mean = full_grp.transform('mean')
-                full_std = full_grp.transform('std')
-
-                use_industry = grp_count >= 20
-                mean = np.where(use_industry, grp_mean, full_mean)
-                std = np.where(use_industry, grp_std, full_std)
-                std = np.where(std < 1e-12, 1.0, std)  # avoid division by zero
-
-                df[zc] = (df[f] - mean) / std
-            else:
-                # Standard cross-sectional z-score
-                grouped = df.groupby('date')[f]
-                df[zc] = (df[f] - grouped.transform('mean')) / grouped.transform('std')
-
+            grouped = df.groupby('date')[f]
+            df[zc] = (df[f] - grouped.transform('mean')) / grouped.transform('std')
             df[zc] = df[zc].replace([np.inf, -np.inf], np.nan).fillna(0)
             z_cols.append(zc)
 
-        if has_industry:
-            print(f"  Z-scoring: industry-adjusted (fallback <20 stocks)")
-        else:
-            print(f"  Z-scoring: full cross-section (no industry data)")
-
+        print(f"  Z-scoring: full cross-section per month")
         return df, z_cols
 
     def _add_interactions(self, df, z_cols):
