@@ -28,19 +28,25 @@ parameter_list = [Groups.all()]
 #               ['2010-02', '2011-02'], ['2011-02', '2012-02'], ['2012-02', '2013-02'], ['2013-02', '2014-02'], ['2014-02', '2015-02'],
 #               ['2015-02', '2016-02'], ['2016-02', '2017-02'], ['2017-02', '2018-02'], ['2018-02', '2019-02'], ['2019-02', '2020-02'],
 #               ['2020-02', '2021-02'], ['2021-02', '2022-02'], ['2022-02', '2023-02'], ['2023-02', '2024-02'], ['2024-02', '2025-02']]
-#
-#train_spans = [['2005-01', '2008-01'], ['2008-01', '2011-01'], ['2011-01', '2014-01'], ['2014-01', '2017-01'], ['2017-01', '2020-01'], 
-#               ['2020-01', '2023-01']]
-#test_spans = [['2008-02', '2010-02'], ['2011-02', '2013-02'], ['2014-02', '2016-02'], ['2017-02', '2019-02'], 
-#               ['2020-02', '2022-01'], ['2023-02','2025-02']]
-train_spans = [['2005-01', '2015-01'], ['2012-01', '2022-01']]
-test_spans = [['2015-02', '2019-02'], ['2022-02', '2025-12']]
+# Medium spans
+train_spans = [['2005-01', '2008-01'], ['2008-01', '2011-01'], ['2011-01', '2014-01'], ['2014-01', '2017-01'], ['2017-01', '2020-01'], 
+               ['2020-01', '2023-01']]
+test_spans = [['2008-02', '2010-02'], ['2011-02', '2013-02'], ['2014-02', '2016-02'], ['2017-02', '2019-02'], 
+               ['2020-02', '2022-01'], ['2023-02','2025-02']]
+# Long spans
+#train_spans = [['2005-01', '2015-01'], ['2012-01', '2022-01']]
+#test_spans = [['2015-02', '2019-02'], ['2022-02', '2025-12']]
+
+#parameters = Parametrar.all()
+parameter_list = [Parametrar.all(), [Parametrar.EP, Parametrar.LOG_MCAP, Parametrar.CFP, Parametrar.MOM6_1, Parametrar.MOM12_1,
+               Parametrar.VOL12, Parametrar.REV1, Parametrar.GP, Parametrar.SOLIDITY, Parametrar.ROA,
+               Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP]] 
+                  
+
+reg_list = [regressionType.Ridge, regressionType.OLS, regressionType.ElasticNet, regressionType.Lasso, regressionType.BayesianRidge]
 
 dt_list = [3,6,9,12]
 
-layers_list = [(32,65), (32,)]# Välj lager om kör Neural Networks, annars layers = None
-
-reg = regressionType.ElasticNet
 
 # Bygg matriser
 Model = FactorInvestingModel()
@@ -52,9 +58,9 @@ for test_span, train_span in zip(test_spans, train_spans):
             Model.chooseParameters(parameters, train_span, dt)
             Model.buildFloatMatrice()
 
-            for layers in layers_list:
+            for reg in reg_list:
                 try:
-                    runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers)
+                    runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name)
                 except Exception:
                     continue
 

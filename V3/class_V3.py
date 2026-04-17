@@ -80,7 +80,7 @@ class FactorInvestingModel():
 
         self.df['Excess_return'] = self.df['Return_ahead'] - self.df['Mean_return_ahead']
 
-        print(self.df[['PRC', 'PRC_ahead', 'Return_ahead', 'Mean_return_ahead', 'Excess_return', self.date_col]].head(20))
+        #print(self.df[['PRC', 'PRC_ahead', 'Return_ahead', 'Mean_return_ahead', 'Excess_return', self.date_col]].head(20))
     
     def _convertToFloat(self,d):
         try:
@@ -155,13 +155,7 @@ class FactorInvestingModel():
         meta_parameters = [self.id_col, self.date_col, 'PRC', 'PRC_ahead']
 
         # Tar med korrekt data när vi bygger matrisen
-        all_parameters = self.parameters.copy()
-        for m in meta_parameters:
-            all_parameters.append(m)
-        all_parameters.append('Excess_return')
-        all_parameters.append('Return_ahead')
-        all_parameters.append('Mean_return_ahead')
-
+        
         X = []
         meta = [] # Metadata som sparas för varje rad i X och y, kan användas för att analysera resultaten senare
 
@@ -198,13 +192,13 @@ class FactorInvestingModel():
 
         if test==True:    
             self.test_X = np.asarray(X, dtype=float)
-            self.test_y = np.asarray(y_return, dtype=float)
+            self.test_y = np.asarray(y_excess, dtype=float) # Korrekt förutsägelse är excess
             self.test_return = np.asarray(y_return, dtype=float)
             self.test_meta = meta
         else:
             self.float_X = np.asarray(X, dtype=float)
-            self.float_y = np.asarray(y_excess, dtype=float)
-            self.float_growth = np.asarray(y_return, dtype=float)
+            self.float_y = np.asarray(y_excess, dtype=float) # Tränar på excess
+            self.float_return = np.asarray(y_return, dtype=float)
             self.float_meta = meta
             self.data_points = self.float_X.shape[0]
             self.trained_months = num_months
@@ -362,20 +356,16 @@ class FactorInvestingModel():
 
         self.buildFloatMatrice(test=True)
 
-        
         y_true_excess = self.test_y # Return utöver index (vad modellen tränas på)
         y_true_return = self.test_return
 
         X = self.test_X
 
-        if self.bayesian:
-            y_pred_excess, y_std = self.model.predict(X, return_std=True)
-        else:
-            y_pred_excess = self.model.predict(X)
+        y_pred_excess = self.model.predict(X)
 
-        y_pred_return = [e+self.test_meta[i]['Mean_return_ahead'] for i,e in enumerate(y_pred_excess)] #pred return (utöver index) ihop med den faktiska indexutvecklingen
+        #y_pred_return = [e+self.test_meta[i]['Mean_return_ahead'] for i,e in enumerate(y_pred_excess)] #pred return (utöver index) ihop med den faktiska indexutvecklingen
 
-        return y_pred_return, y_true_return
+        return y_pred_excess, y_true_excess
 
 
 
