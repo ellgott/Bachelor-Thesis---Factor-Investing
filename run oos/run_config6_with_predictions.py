@@ -139,52 +139,63 @@ run_alpha_test(model, period='live', use_ls=True, ff_path=FF_PATH)
 
 
 # ══════════════════════════════════════════════════════════
-# TOP 10 / BOTTOM 10 PREDICTED STOCKS — MOST RECENT MONTH
+# TOP 20 / BOTTOM 20 — MOST RECENT MONTH + LAST 12 MONTHS
 # ══════════════════════════════════════════════════════════
-print(f"\n{'='*70}")
-print(f"  TOP 10 / BOTTOM 10 PREDICTED STOCKS (most recent prediction)")
-print(f"{'='*70}")
 
 oos_df = model._oos_results.get('live')
 if oos_df is not None and len(oos_df) > 0:
-    last_date = oos_df['date'].max()
-    last_month = oos_df[oos_df['date'] == last_date].copy()
 
     # Join ticker info from the original panel
     meta_cols = [c for c in ['TICKER', 'COMNAM'] if c in model._panel.columns]
     if meta_cols:
         meta = (model._panel[['stock_id', 'date'] + meta_cols]
                 .drop_duplicates(subset=['stock_id', 'date'], keep='last'))
-        last_month = last_month.merge(meta, on=['stock_id', 'date'], how='left')
+        oos_with_meta = oos_df.merge(meta, on=['stock_id', 'date'], how='left')
+    else:
+        oos_with_meta = oos_df.copy()
 
-    # Top 10 (highest predicted return)
-    top10 = last_month.nlargest(10, 'pred_ret').copy()
-    bot10 = last_month.nsmallest(10, 'pred_ret').copy()
+    def print_top_bottom(df_month, date_label, n=20):
+        """Print top N and bottom N stocks for a given month."""
+        top = df_month.nlargest(n, 'pred_ret').copy()
+        bot = df_month.nsmallest(n, 'pred_ret').copy()
 
-    print(f"\n  Prediction date: {pd.Timestamp(last_date):%Y-%m}")
-    print(f"  Universe size:   {len(last_month)} stocks\n")
+        print(f"\n  {'═'*75}")
+        print(f"  {date_label}   |   Universe: {len(df_month)} stocks")
+        print(f"  {'═'*75}")
 
-    print(f"  {'─'*65}")
-    print(f"  TOP 10 — Highest predicted 3-month return (LONG portfolio)")
-    print(f"  {'─'*65}")
-    print(f"  {'#':>3} {'Ticker':<8} {'Company':<30} {'Pred.Ret':>10} {'Actual':>10}")
-    print(f"  {'─'*65}")
-    for i, (_, row) in enumerate(top10.iterrows(), 1):
-        ticker = row.get('TICKER', '—') or '—'
-        name = str(row.get('COMNAM', ''))[:28] if meta_cols else ''
-        actual = f"{row['actual_ret']:+.2%}" if pd.notna(row['actual_ret']) else '  n/a'
-        print(f"  {i:>3} {ticker:<8} {name:<30} {row['pred_ret']:>+9.2%} {actual:>10}")
+        print(f"\n  TOP {n} — Highest predicted 3-month return (LONG candidates)")
+        print(f"  {'─'*70}")
+        print(f"  {'#':>3} {'Ticker':<8} {'Company':<30} {'Pred.Ret':>10} {'Actual':>10}")
+        print(f"  {'─'*70}")
+        for i, (_, row) in enumerate(top.iterrows(), 1):
+            ticker = row.get('TICKER', '—') or '—'
+            name = str(row.get('COMNAM', ''))[:28] if 'COMNAM' in row.index else ''
+            actual = f"{row['actual_ret']:+.2%}" if pd.notna(row.get('actual_ret')) else '  n/a'
+            print(f"  {i:>3} {ticker:<8} {name:<30} {row['pred_ret']:>+9.2%} {actual:>10}")
 
-    print(f"\n  {'─'*65}")
-    print(f"  BOTTOM 10 — Lowest predicted 3-month return (SHORT portfolio)")
-    print(f"  {'─'*65}")
-    print(f"  {'#':>3} {'Ticker':<8} {'Company':<30} {'Pred.Ret':>10} {'Actual':>10}")
-    print(f"  {'─'*65}")
-    for i, (_, row) in enumerate(bot10.iterrows(), 1):
-        ticker = row.get('TICKER', '—') or '—'
-        name = str(row.get('COMNAM', ''))[:28] if meta_cols else ''
-        actual = f"{row['actual_ret']:+.2%}" if pd.notna(row['actual_ret']) else '  n/a'
-        print(f"  {i:>3} {ticker:<8} {name:<30} {row['pred_ret']:>+9.2%} {actual:>10}")
+        print(f"\n  BOTTOM {n} — Lowest predicted 3-month return (SHORT candidates)")
+        print(f"  {'─'*70}")
+        print(f"  {'#':>3} {'Ticker':<8} {'Company':<30} {'Pred.Ret':>10} {'Actual':>10}")
+        print(f"  {'─'*70}")
+        for i, (_, row) in enumerate(bot.iterrows(), 1):
+            ticker = row.get('TICKER', '—') or '—'
+            name = str(row.get('COMNAM', ''))[:28] if 'COMNAM' in row.index else ''
+            actual = f"{row['actual_ret']:+.2%}" if pd.notna(row.get('actual_ret')) else '  n/a'
+            print(f"  {i:>3} {ticker:<8} {name:<30} {row['pred_ret']:>+9.2%} {actual:>10}")
+
+    # Get last 12 months of predictions
+    all_dates = sorted(oos_with_meta['date'].unique())
+    last_12_dates = all_dates[-12:]
+
+    print(f"\n\n{'█'*75}")
+    print(f"  TOP 20 / BOTTOM 20 PREDICTED STOCKS — LAST 12 MONTHS")
+    print(f"{'█'*75}")
+
+    for dt in last_12_dates:
+        month_df = oos_with_meta[oos_with_meta['date'] == dt].copy()
+        if len(month_df) < 20:
+            continue
+        print_top_bottom(month_df, f"{pd.Timestamp(dt):%Y-%m}", n=20)
 
 
 # ══════════════════════════════════════════════════════════
