@@ -80,6 +80,35 @@ class Parametrar(str, Enum):
     def all(cls):
         return list(cls)
     
+class z_parametrar(str, Enum):
+    z_inflation_yoy = 'z_inflation_yoy'
+    z_rate_change = 'z_rate_change'
+    z_term_spread = 'z_term_spread'
+    z_credit_spread = 'z_credit_spread'
+    z_ip_grpwth_yoy = 'z_ip_growth_yoy'
+    z_unemployment_change = 'z_unemployment_change'
+    SIC2 = 'SIC2'
+    z_BM = 'z_BM'
+    z_LOG_MCAP = 'z_LOG_MCAP'
+    z_ROA = 'z_ROA'
+    z_ROE = 'z_ROE'
+    z_OP = 'z_OP'
+    z_SOLIDITY = 'z_SOLIDITY'
+    z_LEVERAGE = 'z_LEVERAGE'
+    z_MOM12_1 = 'z_MOM12_1'
+    z_MOM6_1 = 'z_MOM6_1'
+    z_REV1 = 'z_REV1'
+    z_VOL12 = 'z_VOL12'
+    z_TURNOVER = 'z_TURNOVER'
+    z_EP = 'z_EP'
+    z_CFP = 'z_CFP'
+
+    @classmethod
+    def all(cls):
+        return list(cls)
+
+class Groups(str, Enum):
+    pass
 
 class Identifiers(Enum):
     PERMNO = 'PERMNO'

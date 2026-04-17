@@ -1,7 +1,7 @@
 import pandas as pd
 from pathlib import Path
 
-file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb_v2.parquet"
+file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb.parquet"
 
 print(file)
 print(file.exists())

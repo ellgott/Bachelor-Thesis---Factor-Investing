@@ -36,22 +36,28 @@ warnings.filterwarnings("ignore")
 # The composite is the equal-weighted average of the z-scored components.
 
 FACTOR_GROUPS = {
-    'VALUE':     ['BM', 'EP', 'CFP'],                          # Price vs fundamentals
-    'MOMENTUM':  ['MOM12_1', 'MOM6_1'],                         # Past winners
-    'QUALITY':   ['ROA', 'OP', 'GP'],                            # Profitability (3 distinct measures)                         # Financial + market risk (no overlap)
-    'SIZE':      ['LOG_MCAP'],                                   # Market cap
-    'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC'], # Asset + sales + earnings growth
-    'REVERSAL':  ['REV1'],                                       # Short-term reversal
-    'LIQUIDITY': ['TURNOVER'],                                   # Trading activity
-    'RISK':      ['LEVERAGE', 'VOL12'],
-                                          
+    'VALUE':     ['BM', 'EP', 'CFP'],                              # Price vs fundamentals
+    'MOMENTUM':  ['MOM12_1', 'MOM6_1'],                             # Past winners
+    'QUALITY':   ['ROA', 'OP', 'GP', 'MARGIN'],                     # Profitability (4 measures)
+    'SIZE':      ['LOG_MCAP'],                                      # Market cap
+    'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC'],
+    'REVERSAL':  ['REV1'],                                          # Short-term reversal
+    'LIQUIDITY': ['TURNOVER'],                                      # Trading activity
+    'RISK':      ['LEVERAGE', 'VOL12', 'MARKNADSRISK', 'FORETAGSRISK'],  # 4 risk measures
 }
 
 SIGN_FLIP = {
-    'LEVERAGE': -1,
-    'VOL12': -1,
-    'LOG_MCAP': -1,
-    'CAPALLOC': -1,         # Issuance dilutes → flip
+    'LEVERAGE':     -1,
+    'VOL12':        -1,
+    'LOG_MCAP':     -1,
+    'CAPALLOC':     -1,
+    # MARKNADSRISK (beta) and FORETAGSRISK (idiosyncratic vol) are flipped to
+    # match LEVERAGE and VOL12: high → "bad" (consistent with betting-against-
+    # beta, Frazzini-Pedersen 2014, and the idiosyncratic vol puzzle, Ang et
+    # al. 2006). The RISK composite therefore reads uniformly as
+    # "low composite = risky, high composite = safe".
+    'MARKNADSRISK': -1,
+    'FORETAGSRISK': -1,
 }
 
 
@@ -113,7 +119,8 @@ def run_grouped_pipeline(model, crsp_path, compustat_path,
                          val_months=42, live_months=42, rebal_months=3,
                          n_long=100, n_short=50,
                          exclude_groups=None,
-                         log_mlflow=False, experiment_name='V1 Evaluation'):
+                         log_mlflow=False, experiment_name='V1 Evaluation',
+                         sp500_path=None):
     """
     Run the expanding-window OOS pipeline using GROUPED factors
     instead of individual ones.
@@ -149,7 +156,7 @@ def run_grouped_pipeline(model, crsp_path, compustat_path,
     print("\n  Building macro/sentiment interactions:")
 
     interaction_cols = []
-    sentiment_interact = ['VIX', 'VVIX', 'FG', 'VVIX_VIX']
+    sentiment_interact = ['VIX', 'VVIX', 'VVIX_VIX']
     macro_interact = ['credit_spread', 'term_spread', 'inflation_yoy',
                       'rate_change', 'ip_growth_yoy', 'unemployment_change']
 
@@ -220,7 +227,7 @@ def run_grouped_pipeline(model, crsp_path, compustat_path,
                     period=period
                 )
 
-    model.plot_cumulative()
+    model.plot_cumulative(sp500_path=sp500_path)
     model.plot_monthly_ic()
     model.plot_diagnostics()
     model.feature_importance(top_n=100)
@@ -260,18 +267,29 @@ def _build_factor_portfolio(df, sort_col, date_col='date', ret_col='ret',
     return pd.DataFrame(records).set_index('date')['factor_ret']
 
 
-def build_ff_factors(df):
+def build_ff_factors(df, live_start=None):
     """
     Construct Fama-French and Carhart factor-mimicking portfolios
     from the panel data.
 
+    Factor returns for each month T use only data available at month T
+    (concurrent cross-sectional sort on lagged characteristics →
+    contemporaneous returns). No look-ahead bias.
+
     Factors constructed:
-        MKT:  Equal-weighted market return (already in data as mkt_ret)
+        MKT:  Value-weighted market excess return (mkt_ret_vw if available,
+              else equal-weighted mkt_ret). No risk-free rate subtracted here;
+              the alpha test subtracts RF from both sides.
         SMB:  Small Minus Big (sort on LOG_MCAP, FLIP: short big, long small)
         HML:  High Minus Low book-to-market (sort on BM)
         WML:  Winners Minus Losers / momentum (sort on MOM12_1) — Carhart
         RMW:  Robust Minus Weak profitability (sort on OP) — FF5
         CMA:  Conservative Minus Aggressive investment (sort on ASSET_GROWTH, FLIP)
+
+    Args:
+        df:         Panel DataFrame with factors and returns
+        live_start: If provided (pd.Timestamp), only build factors for
+                    months >= live_start to save compute time.
 
     Returns:
         pd.DataFrame with columns: MKT, SMB, HML, WML, RMW, CMA indexed by date
@@ -279,43 +297,46 @@ def build_ff_factors(df):
     print("\nConstructing factor-mimicking portfolios:")
     factors = {}
 
-    # MKT: market excess return (we use EW market return)
-    if 'mkt_ret' in df.columns:
-        mkt = df.groupby('date')['mkt_ret'].first()
+    # MKT: prefer value-weighted market return
+    mkt_col = 'mkt_ret_vw' if 'mkt_ret_vw' in df.columns else 'mkt_ret'
+    if mkt_col in df.columns:
+        mkt = df.groupby('date')[mkt_col].first()
         factors['MKT'] = mkt
-        print(f"  MKT:  {len(mkt)} months")
+        vw_label = '(value-weighted)' if mkt_col == 'mkt_ret_vw' else '(equal-weighted)'
+        print(f"  MKT:  {len(mkt)} months {vw_label}")
+
+    # Optionally restrict to relevant months
+    build_df = df if live_start is None else df[df['date'] >= live_start]
 
     # SMB: Small Minus Big (flip — we want long small, short big)
-    if 'LOG_MCAP' in df.columns:
-        # Sort ascending: small at top = long small
-        smb_data = df.copy()
-        smb_data['_neg_mcap'] = -smb_data['LOG_MCAP']  # Flip so small = high
+    if 'LOG_MCAP' in build_df.columns:
+        smb_data = build_df.copy()
+        smb_data['_neg_mcap'] = -smb_data['LOG_MCAP']
         smb = _build_factor_portfolio(smb_data, '_neg_mcap')
         factors['SMB'] = smb
         print(f"  SMB:  {len(smb)} months (small minus big)")
 
     # HML: High Minus Low book-to-market
-    if 'BM' in df.columns:
-        hml = _build_factor_portfolio(df, 'BM')
+    if 'BM' in build_df.columns:
+        hml = _build_factor_portfolio(build_df, 'BM')
         factors['HML'] = hml
         print(f"  HML:  {len(hml)} months (high BM minus low BM)")
 
     # WML: Winners Minus Losers (Carhart momentum)
-    if 'MOM12_1' in df.columns:
-        wml = _build_factor_portfolio(df, 'MOM12_1')
+    if 'MOM12_1' in build_df.columns:
+        wml = _build_factor_portfolio(build_df, 'MOM12_1')
         factors['WML'] = wml
         print(f"  WML:  {len(wml)} months (momentum)")
 
     # RMW: Robust Minus Weak (profitability — FF5)
-    if 'OP' in df.columns:
-        rmw = _build_factor_portfolio(df, 'OP')
+    if 'OP' in build_df.columns:
+        rmw = _build_factor_portfolio(build_df, 'OP')
         factors['RMW'] = rmw
         print(f"  RMW:  {len(rmw)} months (profitable minus weak)")
 
     # CMA: Conservative Minus Aggressive (investment — FF5, FLIP)
-    if 'ASSET_GROWTH' in df.columns:
-        # Flip: conservative (low growth) outperforms aggressive (high growth)
-        cma_data = df.copy()
+    if 'ASSET_GROWTH' in build_df.columns:
+        cma_data = build_df.copy()
         cma_data['_neg_ag'] = -cma_data['ASSET_GROWTH']
         cma = _build_factor_portfolio(cma_data, '_neg_ag')
         factors['CMA'] = cma
@@ -330,18 +351,77 @@ def build_ff_factors(df):
     return ff
 
 
-def run_alpha_test(model, period='live'):
+def _newey_west_se(X, resid, n_lags=None):
+    """
+    Compute Newey-West heteroscedasticity and autocorrelation consistent
+    (HAC) standard errors for OLS coefficients.
+
+    This is the standard in empirical asset pricing because monthly
+    portfolio returns exhibit serial correlation and heteroscedasticity.
+
+    Args:
+        X:       (n, k) design matrix including the constant column
+        resid:   (n,) OLS residual vector
+        n_lags:  Number of lags for the Bartlett kernel. If None, uses
+                 floor(4*(n/100)^(2/9)) — the Newey-West (1994) plug-in.
+
+    Returns:
+        (k,) array of robust standard errors
+    """
+    n, k = X.shape
+    if n_lags is None:
+        n_lags = int(np.floor(4 * (n / 100) ** (2 / 9)))
+    n_lags = max(n_lags, 1)
+
+    # Meat of the sandwich: S = Γ₀ + Σ w_j (Γ_j + Γ_j')
+    # where Γ_j = (1/n) Σ_t e_t e_{t-j} x_t x_{t-j}'
+    e = resid.reshape(-1, 1)
+    Xe = X * e  # (n, k)  — each row is e_t * x_t'
+
+    S = Xe.T @ Xe / n  # Γ₀
+
+    for j in range(1, n_lags + 1):
+        w = 1 - j / (n_lags + 1)  # Bartlett kernel weight
+        gamma_j = Xe[j:].T @ Xe[:-j] / n
+        S += w * (gamma_j + gamma_j.T)
+
+    # Sandwich: V = (X'X)^{-1} S (X'X)^{-1} * n
+    try:
+        XtX_inv = np.linalg.inv(X.T @ X / n)
+    except np.linalg.LinAlgError:
+        return np.full(k, np.nan)
+
+    V = XtX_inv @ S @ XtX_inv / n
+    se = np.sqrt(np.diag(V))
+    return se
+
+
+def run_alpha_test(model, period='live', use_ls=True, rf_annual=0.0, ff_path=None):
     """
     Test whether the model's portfolio generates alpha beyond
     Fama-French and Carhart factors.
 
-    Runs three regressions:
-        1. FF3:     R_portfolio = α + β₁·MKT + β₂·SMB + β₃·HML + ε
-        2. Carhart: R_portfolio = α + β₁·MKT + β₂·SMB + β₃·HML + β₄·WML + ε
-        3. FF5:     R_portfolio = α + ... + β₅·RMW + β₆·CMA + ε
+    Runs four regressions:
+        1. FF3:      R_excess = α + β₁·MKT + β₂·SMB + β₃·HML + ε
+        2. Carhart:  R_excess = α + β₁·MKT + β₂·SMB + β₃·HML + β₄·WML + ε
+        3. FF5:      R_excess = α + ... + β₅·RMW + β₆·CMA + ε
+        4. FF5_MOM:  R_excess = α + ... + β₅·RMW + β₆·CMA + β₄·WML + ε
 
     A significant α (t-stat > 2) means the model captures return beyond
     known risk premia — this is the gold standard in empirical finance.
+
+    Args:
+        model:      ExpandingOOSModel with completed pipeline
+        period:     'live' or 'val'
+        use_ls:     If True, test long/short return; if False, test long-only
+        rf_annual:  Annual risk-free rate for excess return calculation.
+                    Default 0.0 (conservative — alpha is slightly understated).
+                    Set to e.g. 0.04 for ~4% annual T-bill rate.
+                    Ignored when ff_path is provided (RF from the file is used).
+        ff_path:    Optional path to official Fama-French factor CSV
+                    (with columns: date, MKT_RF, SMB, HML, RMW, CMA, RF, WML).
+                    If provided, uses these instead of self-constructed factors,
+                    and subtracts the monthly RF from portfolio returns.
     """
     if model._panel is None:
         print("No data loaded. Run load_data() or run_pipeline() first.")
@@ -351,21 +431,54 @@ def run_alpha_test(model, period='live'):
         print(f"No portfolio for period '{period}'. Run build_portfolios() first.")
         return None
 
-    # Get portfolio returns
+    # Get portfolio returns — use long/short by default
     port = model._portfolios[period]
-    port_ret = port.set_index('date')['long_ret']
+    ret_col = 'ls_ret' if use_ls else 'long_ret'
+    if ret_col not in port.columns:
+        print(f"Column '{ret_col}' not found in portfolio. Falling back to 'long_ret'.")
+        ret_col = 'long_ret'
+        use_ls = False
+
+    port_ret = port.set_index('date')[ret_col]
     port_ret.index = pd.to_datetime(port_ret.index)
 
-    # Build FF factors from the panel
-    ff = build_ff_factors(model._panel)
+    # Load factors: official French data or self-constructed
+    if ff_path is not None:
+        # ── Official Fama-French factors ──
+        ff_raw = pd.read_csv(ff_path, parse_dates=['date'])
+        ff_raw['date'] = pd.to_datetime(ff_raw['date'])
+        ff_raw = ff_raw.set_index('date').sort_index()
+
+        # Rename MKT_RF → MKT (it's already excess return)
+        ff = ff_raw.rename(columns={'MKT_RF': 'MKT'})
+
+        # Subtract monthly RF from portfolio returns (proper excess return)
+        rf_series = ff['RF'].reindex(port_ret.index, method='nearest').fillna(0)
+        port_excess = port_ret - rf_series
+        source_label = 'Official French Library'
+
+        print(f"  Using official Fama-French factors from: {ff_path}")
+        print(f"  Mean monthly RF: {ff['RF'].mean():.4f} ({ff['RF'].mean()*12:.2%} annualized)")
+    else:
+        # ── Self-constructed factors ──
+        rf_monthly = (1 + rf_annual) ** (1 / 12) - 1
+        port_excess = port_ret - rf_monthly
+
+        live_start = port_ret.index.min()
+        ff = build_ff_factors(model._panel, live_start=live_start)
+
+        # Subtract risk-free rate from MKT (excess market return)
+        if 'MKT' in ff.columns:
+            ff['MKT'] = ff['MKT'] - rf_monthly
+        source_label = 'Self-constructed'
 
     # Align dates
-    common = port_ret.index.intersection(ff.index)
+    common = port_excess.index.intersection(ff.index)
     if len(common) < 12:
         print(f"Not enough overlapping months ({len(common)}). Need at least 12.")
         return None
 
-    port_aligned = port_ret.loc[common].values
+    port_aligned = port_excess.loc[common].values
     ff_aligned = ff.loc[common]
 
     # Define model specifications
@@ -388,9 +501,12 @@ def run_alpha_test(model, period='live'):
         return None
 
     # Run regressions
+    ret_label = 'LONG/SHORT' if use_ls else 'LONG-ONLY'
+    rf_label = f'RF from data' if ff_path else (f'RF={rf_annual:.1%}/yr' if rf_annual > 0 else 'RF=0')
     print(f"\n{'='*70}")
-    print(f"  ALPHA TEST — {period.upper()} PORTFOLIO")
-    print(f"  ({len(common)} months)")
+    print(f"  ALPHA TEST — {period.upper()} {ret_label} PORTFOLIO")
+    print(f"  ({len(common)} months, {rf_label}, Newey-West SEs)")
+    print(f"  Factors: {source_label}")
     print(f"{'='*70}")
 
     results = {}
@@ -411,19 +527,14 @@ def run_alpha_test(model, period='live'):
         n = len(y)
         k = len(beta)
 
-        # Standard errors (heteroscedasticity-robust would be better, but OLS SE is fine for now)
-        ss_res = np.sum(resid ** 2)
-        mse = ss_res / (n - k)
-        try:
-            var_beta = mse * np.linalg.inv(X_with_const.T @ X_with_const)
-            se = np.sqrt(np.diag(var_beta))
-        except np.linalg.LinAlgError:
-            se = np.full(k, np.nan)
+        # Newey-West HAC standard errors
+        se = _newey_west_se(X_with_const, resid)
 
         t_stats = beta / se
         p_values = [2 * (1 - scipy_stats.t.cdf(abs(t), df=n - k)) for t in t_stats]
 
         # R²
+        ss_res = np.sum(resid ** 2)
         ss_tot = np.sum((y - y.mean()) ** 2)
         r2 = 1 - ss_res / ss_tot if ss_tot > 0 else 0
 
@@ -439,6 +550,9 @@ def run_alpha_test(model, period='live'):
             'alpha_pvalue': p_values[0],
             'R2': r2,
             'n_months': n,
+            'se_type': 'Newey-West',
+            'ret_type': ret_label,
+            'rf_annual': rf_annual,
         }
         for i, fname in enumerate(factor_names):
             result[f'beta_{fname}'] = beta[i + 1]
@@ -460,7 +574,7 @@ def run_alpha_test(model, period='live'):
 
     # Summary table
     print(f"\n{'='*70}")
-    print(f"  ALPHA SUMMARY")
+    print(f"  ALPHA SUMMARY ({ret_label}, Newey-West)")
     print(f"{'='*70}")
     print(f"  {'Model':<12s} {'Alpha(ann)':>12s} {'t-stat':>8s} {'p-value':>9s} {'R²':>8s} {'Significant':>12s}")
     print(f"  {'─'*66}")
@@ -481,14 +595,14 @@ def run_alpha_test(model, period='live'):
     axes[0].bar(names, alphas, color=colors, alpha=0.8)
     axes[0].axhline(0, color='black', lw=0.5)
     axes[0].set_ylabel('Annual alpha (%)')
-    axes[0].set_title('Alpha after factor adjustment (green = significant at 5%)')
+    axes[0].set_title(f'Alpha ({ret_label}, green = significant at 5%)')
     axes[0].grid(alpha=0.3, axis='y')
 
     axes[1].bar(names, tstats, color=colors, alpha=0.8)
     axes[1].axhline(0, color='black', lw=0.5)
     axes[1].axhline(1.96, color='gray', ls='--', lw=1, label='5% significance')
     axes[1].axhline(-1.96, color='gray', ls='--', lw=1)
-    axes[1].set_ylabel('t-statistic')
+    axes[1].set_ylabel('t-statistic (Newey-West)')
     axes[1].set_title('Alpha t-statistics')
     axes[1].legend()
     axes[1].grid(alpha=0.3, axis='y')
@@ -505,21 +619,23 @@ def log_alpha_to_mlflow(results, experiment_name='V1 Evaluation',
     try:
         import mlflow
     except ImportError:
-        print("MLflow not installed.")
         return
 
     if results is None or results.empty:
         return
 
-    mlflow.set_experiment(experiment_name)
-    with mlflow.start_run(run_name=run_name):
-        mlflow.set_tag('method', 'alpha_test')
-        mlflow.set_tag('regression', reg_type)
-        mlflow.set_tag('period', period)
+    try:
+        mlflow.set_experiment(experiment_name)
+        with mlflow.start_run(run_name=run_name):
+            mlflow.set_tag('method', 'alpha_test')
+            mlflow.set_tag('regression', reg_type)
+            mlflow.set_tag('period', period)
 
-        for model_name, row in results.iterrows():
-            for col, val in row.items():
-                if isinstance(val, (int, float)) and np.isfinite(val):
-                    mlflow.log_metric(f"{model_name}_{col}", val)
+            for model_name, row in results.iterrows():
+                for col, val in row.items():
+                    if isinstance(val, (int, float)) and np.isfinite(val):
+                        mlflow.log_metric(f"{model_name}_{col}", val)
 
-    print(f"  MLflow logged: '{run_name}'")
+        print(f"  MLflow logged: '{run_name}'")
+    except Exception as e:
+        print(f"  MLflow skipped: {e}")
