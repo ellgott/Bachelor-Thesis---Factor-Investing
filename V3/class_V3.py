@@ -5,6 +5,8 @@ import pymc as pm
 import arviz as az
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet, BayesianRidge
 from sklearn.neural_network import MLPRegressor
+from V1.Parametrar_enum import Groups
+from enum import Enum
 
 
 import warnings
@@ -53,7 +55,10 @@ class FactorInvestingModel():
 
     def chooseParameters(self, parameters, time_span, dt):
 
-        self.parameters = parameters # Välj paramterar
+        self.original_parameters = parameters
+        self._build_selected_group_features(parameters)
+
+        self.parameters = [self._parameter_name(p) for p in parameters] # Lista med alla valda parametrar i str-format, används för att bygga matriserna
         self.dt = dt
 
         start = pd.to_datetime(time_span[0])
@@ -97,6 +102,22 @@ class FactorInvestingModel():
             return None
         
         return x
+
+ 
+    def _parameter_name(self, p):
+        if isinstance(p, str):
+            return p
+        if isinstance(p, Enum):
+            if isinstance(p.value, str):
+                return p.value
+            return p.name
+        return str(p)
+    
+
+    def _build_selected_group_features(self, parameters):
+        for p in parameters:
+            if isinstance(p, Groups):
+                self.df[p.name] = p.compute(self.df)
     
         
     def buildFloatMatrice(self, test=False):
@@ -122,7 +143,7 @@ class FactorInvestingModel():
             print("Paramteters:")
             n=1
             for p in self.parameters:
-                print(f'{n}: {p.value}')
+                print(f'{n}: {p}')
                 n+=1
             print("time_span:", self.time_span)
             print("Global min date:", self.df[self.date_col].min())

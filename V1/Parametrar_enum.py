@@ -107,8 +107,53 @@ class z_parametrar(str, Enum):
     def all(cls):
         return list(cls)
 
-class Groups(str, Enum):
-    pass
+class Groups(Enum):
+    z_BM = ("z_BM", None)
+    z_EP = ("z_EP", None)
+    z_CFP = ("z_CFP", None)
+    z_LOG_MCAP = ("z_LOG_MCAP", None)
+    z_REV1 = ("z_REV1", None)
+    z_VOL12 = ("z_VOL12", None)
+    z_TURNOVER = ("z_TURNOVER", None)
+    z_credit_spread = ("z_credit_spread", None)
+    z_rate_change = ("z_rate_change", None)
+    z_inflation_yoy = ("z_inflation_yoy", None)
+    z_term_spread = ("z_term_spread", None)
+    SIC2 = ("SIC2", None)
+
+    profitability = (["z_ROA", "z_OP"], lambda df: (df["z_ROA"] + df["z_OP"]) / 2 )
+    momentum = (["z_MOM12_1", "z_MOM6_1"], lambda df: (df["z_MOM12_1"] + df["z_MOM6_1"]) / 2)
+    financial_health = (["z_SOLIDITY", "z_LEVERAGE"], lambda df: (df["z_SOLIDITY"] - df["z_LEVERAGE"]) / 2)
+    macro_growth = (["z_ip_growth_yoy", "z_unemployment_change"], lambda df: (df["z_ip_growth_yoy"] - df["z_unemployment_change"]) / 2)
+
+    def __init__(self, cols, func):
+        self.cols = cols if isinstance(cols, list) else [cols]
+        self.func = func
+    
+    def compute(self, df):
+        if self.func is None:
+            return df[self.cols[0]]
+        return self.func(df)
+    
+    @property
+    def is_group(self):
+        return self.func is not None
+
+    @classmethod 
+    def all(cls):
+        return list(cls)
+    
+    @classmethod
+    def raw(cls):
+        return [x for x in cls if not x.is_group]
+    
+    @classmethod
+    def grouped(cls):
+        return [x for x in cls if x.is_group]
+    
+    @classmethod
+    def all_names(cls):
+        return [g.name for g in cls]
 
 class Identifiers(Enum):
     PERMNO = 'PERMNO'

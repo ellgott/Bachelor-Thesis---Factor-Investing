@@ -3,21 +3,21 @@ from pathlib import Path
 import pandas as pd
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from V1.Parametrar_enum import Parametrar, regressionType
+from V1.Parametrar_enum import Parametrar, regressionType, Groups, z_parametrar
 from Tests.ValidationV1_sc import *
 from V3.class_V3 import FactorInvestingModel
 from define_test import runModelTesting
 
 
-experiment_name = 'Final Tests (long span)'
+experiment_name = 'Test'
 
 #parameters = Parametrar.all()
-parameter_list = [Parametrar.all(), [Parametrar.EP, Parametrar.LOG_MCAP, Parametrar.CFP, Parametrar.MOM6_1, Parametrar.MOM12_1,
-               Parametrar.VOL12, Parametrar.REV1, Parametrar.GP, Parametrar.SOLIDITY, Parametrar.ROA,
-               Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP]] 
+#parameter_list = [Parametrar.all(), [Parametrar.EP, Parametrar.LOG_MCAP, Parametrar.CFP, Parametrar.MOM6_1, Parametrar.MOM12_1,
+   #            Parametrar.VOL12, Parametrar.REV1, Parametrar.GP, Parametrar.SOLIDITY, Parametrar.ROA,
+  #             Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP]] 
                   
-
-reg_list = [regressionType.Ridge, regressionType.OLS, regressionType.ElasticNet, regressionType.Lasso, regressionType.BayesianRidge]
+parameter_list = [Groups.all()]
+#reg_list = [regressionType.Ridge, regressionType.OLS, regressionType.ElasticNet, regressionType.Lasso, regressionType.BayesianRidge]
 
 
 #train_spans = [['2005-01', '2006-01'], ['2006-01', '2008-01'], ['2007-01', '2008-01'], ['2008-01', '2009-01'], ['2009-01', '2010-01'], 
@@ -40,7 +40,7 @@ dt_list = [3,6,9,12]
 
 layers_list = [(32,65), (32,)]# Välj lager om kör Neural Networks, annars layers = None
 
-reg = regressionType.NeuralNetwork
+reg = regressionType.ElasticNet
 
 # Bygg matriser
 Model = FactorInvestingModel()
