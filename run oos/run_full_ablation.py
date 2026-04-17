@@ -5,8 +5,8 @@ RISK group now contains 4 risk measures: LEVERAGE, VOL12, MARKNADSRISK, FORETAGS
 This keeps the total number of groups at 8 (same regularization budget) while
 giving the RISK composite access to both firm-level and market-level risk info.
 
-  1. Raw 20 factors (no interactions)
-  2. Raw 20 + interactions (20 × 9 = 180 interactions = 200 total)
+  1. Raw 22 factors (no interactions)
+  2. Raw 22 + interactions (20 × 9 = 180 interactions = 200 total)
   3. Raw interactions ONLY (180 interactions, no base factors)
   4. Grouped 8 factors (no interactions)
   5. Grouped 8 + interactions (8 × 9 = 72 interactions = 80 total)
@@ -41,16 +41,16 @@ REBAL    = 3
 N_LONG   = 100
 N_SHORT  = 100
 
-# 20 raw factors: 18 original + MARKNADSRISK + FORETAGSRISK
+# 22 raw factors
 RAW_FACTORS = [
-    'BM', 'EP', 'CFP',                                              # VALUE
-    'MOM12_1', 'MOM6_1',                                             # MOMENTUM
-    'ROA', 'OP', 'GP', 'MARGIN',                                     # QUALITY
-    'LOG_MCAP',                                                      # SIZE
-    'ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC',        # GROWTH
-    'REV1',                                                          # REVERSAL
-    'TURNOVER',                                                      # LIQUIDITY
-    'LEVERAGE', 'VOL12', 'MARKNADSRISK', 'FORETAGSRISK',             # RISK (4 measures)
+    'BM', 'EP', 'CFP',                                              # VALUE (3)
+    'MOM12_1', 'MOM6_1',                                             # MOMENTUM (2)
+    'ROA', 'ROE', 'OP', 'GP', 'MARGIN',                              # QUALITY (5)
+    'LOG_MCAP',                                                      # SIZE (1)
+    'ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC',        # GROWTH (4)
+    'REV1',                                                          # REVERSAL (1)
+    'TURNOVER',                                                      # LIQUIDITY (1)
+    'LEVERAGE', 'SOLIDITY', 'VOL12', 'MARKNADSRISK', 'FORETAGSRISK', # RISK (5)
 ]
 
 INTERACT_SIGNALS = ['VIX', 'VVIX', 'VVIX_VIX',
@@ -187,22 +187,22 @@ print(f"Grouped interactions:  {len(grp_interaction_cols)}")
 all_results = []
 
 # ══════════════════════════════════════════════════════════
-# CONFIG 1: Raw 20 factors (no interactions)
+# CONFIG 1: Raw 22 factors (no interactions)
 # ══════════════════════════════════════════════════════════
 model = ExpandingOOSModel()
 model._panel = base_panel.copy()
 model.dt = DT
-result = run_config("1. Raw 20 factors", model, raw_factors_available)
+result = run_config("1. Raw 22 factors", model, raw_factors_available)
 all_results.append(result)
 
 # ══════════════════════════════════════════════════════════
-# CONFIG 2: Raw 20 + interactions
+# CONFIG 2: Raw 22 + interactions
 # ══════════════════════════════════════════════════════════
 model = ExpandingOOSModel()
 model._panel = raw_interact_panel.copy()
 model.dt = DT
 result = run_config(
-    "2. Raw 20 + interactions", model,
+    "2. Raw 22 + interactions", model,
     raw_factors_available + raw_interaction_cols,
 )
 all_results.append(result)
