@@ -137,8 +137,8 @@ def filter_features_by_coverage(panel, features, min_cov=MIN_COVERAGE):
     return valid
 
 
-def run_single_test(panel, parametres, live_start, test_name):
-    """Run one expanding-window test from a given live-start date."""
+def run_single_test(panel, features_list, live_start, test_name):
+    """Run one expanding-window test with full output."""
     t0 = time.time()
 
     model = ExpandingOOSModel()
@@ -147,7 +147,7 @@ def run_single_test(panel, parametres, live_start, test_name):
     model._panel['fwd_ret'] = model._panel.groupby('stock_id')['ret'].shift(-DT)
 
     # Filter features by coverage
-    valid_features = filter_features_by_coverage(model._panel, parametres)
+    valid_features = filter_features_by_coverage(model._panel, features_list)
     if len(valid_features) < 2:
         print(f"    SKIPPED: too few valid features ({len(valid_features)})")
         return None
@@ -179,23 +179,95 @@ def run_single_test(panel, parametres, live_start, test_name):
         print(f"    FAILED: {e}")
         return None
 
+    # ── Full metrics printout ──
     metrics = model.compute_metrics('live')
     if not metrics:
         print(f"    No metrics")
         return None
 
-    # Alpha tests
-    alpha_lo = alpha_ls = None
+    print(f"\n  {'='*60}")
+    print(f"  {test_name} — LIVE METRICS")
+    print(f"  {'='*60}")
+    for k, v in metrics.items():
+        if isinstance(v, float):
+            print(f"    {k:<25s}: {v:.6f}")
+        else:
+            print(f"    {k:<25s}: {v}")
+
+    # ── Plot ──
     try:
-        alpha_lo = run_alpha_test(model, period='live', use_ls=False, ff_path=FF_PATH)
-    except Exception:
-        pass
+        model.plot_cumulative(sp500_path=SP500)
+    except TypeError:
+        try:
+            model.plot_cumulative()
+        except Exception:
+            pass
+
+    # ── Feature importance ──
     try:
-        alpha_ls = run_alpha_test(model, period='live', use_ls=True, ff_path=FF_PATH)
+        model.feature_importance(top_n=15)
     except Exception:
         pass
 
-    # Extract FF5+MOM
+    # ── Alpha tests ──
+    alpha_lo = alpha_ls = None
+    print(f"\n    ── Alpha: Long-Only ──")
+    try:
+        alpha_lo = run_alpha_test(model, period='live', use_ls=False, ff_path=FF_PATH)
+    except Exception as e:
+        print(f"    Alpha LO failed: {e}")
+
+    print(f"\n    ── Alpha: Long/Short ──")
+    try:
+        alpha_ls = run_alpha_test(model, period='live', use_ls=True, ff_path=FF_PATH)
+    except Exception as e:
+        print(f"    Alpha LS failed: {e}")
+
+    # ── Top 20 / Bottom 20 ──
+    oos_df = model._oos_results.get('live')
+    if oos_df is not None and len(oos_df) > 0:
+        meta_cols = [c for c in ['TICKER', 'COMNAM'] if c in model._panel.columns]
+        if meta_cols:
+            meta = (model._panel[['stock_id', 'date'] + meta_cols]
+                    .drop_duplicates(subset=['stock_id', 'date'], keep='last'))
+            oos_with_meta = oos_df.merge(meta, on=['stock_id', 'date'], how='left')
+        else:
+            oos_with_meta = oos_df.copy()
+
+        # Last month predictions
+        last_date = oos_with_meta['date'].max()
+        last_month = oos_with_meta[oos_with_meta['date'] == last_date].copy()
+
+        if len(last_month) >= 20:
+            top20 = last_month.nlargest(20, 'pred_ret')
+            bot20 = last_month.nsmallest(20, 'pred_ret')
+
+            print(f"\n  {'═'*70}")
+            print(f"  TOP 20 / BOTTOM 20 — {pd.Timestamp(last_date):%Y-%m}  "
+                  f"({len(last_month)} stocks)")
+            print(f"  {'═'*70}")
+
+            print(f"\n  TOP 20 (LONG candidates)")
+            print(f"  {'─'*65}")
+            print(f"  {'#':>3} {'Ticker':<8} {'Company':<28} {'Pred':>9} {'Actual':>9}")
+            print(f"  {'─'*65}")
+            for i, (_, r) in enumerate(top20.iterrows(), 1):
+                tk = r.get('TICKER', '—') or '—'
+                nm = str(r.get('COMNAM', ''))[:26] if 'COMNAM' in r.index else ''
+                act = f"{r['actual_ret']:+.2%}" if pd.notna(r.get('actual_ret')) else 'n/a'
+                print(f"  {i:>3} {tk:<8} {nm:<28} {r['pred_ret']:>+8.2%} {act:>9}")
+
+            print(f"\n  BOTTOM 20 (SHORT candidates)")
+            print(f"  {'─'*65}")
+            print(f"  {'#':>3} {'Ticker':<8} {'Company':<28} {'Pred':>9} {'Actual':>9}")
+            print(f"  {'─'*65}")
+            for i, (_, r) in enumerate(bot20.iterrows(), 1):
+                tk = r.get('TICKER', '—') or '—'
+                nm = str(r.get('COMNAM', ''))[:26] if 'COMNAM' in r.index else ''
+                act = f"{r['actual_ret']:+.2%}" if pd.notna(r.get('actual_ret')) else 'n/a'
+                print(f"  {i:>3} {tk:<8} {nm:<28} {r['pred_ret']:>+8.2%} {act:>9}")
+
+    # ── Extract FF5+MOM ──
     lo_a = lo_t = lo_p = None
     if alpha_lo is not None and 'FF5_MOM' in alpha_lo.index:
         lo_a = alpha_lo.loc['FF5_MOM', 'alpha_annual']
@@ -271,14 +343,6 @@ def run_single_test(panel, parametres, live_start, test_name):
                 mlflow.log_metric('elapsed_sec', elapsed)
         except Exception as e:
             print(f"    MLflow: {e}")
-
-    sig = "YES" if lo_p is not None and lo_p < 0.05 else "no"
-    print(f"    train={train_months} live={live_months} feat={len(valid_features)} "
-          f"Sharpe={result['sharpe']:.3f} "
-          f"α={lo_a:+.1%} t={lo_t:+.2f} {sig} "
-          f"({elapsed:.0f}s)" if lo_a is not None else
-          f"    train={train_months} live={live_months} "
-          f"Sharpe={result['sharpe']:.3f} α=n/a ({elapsed:.0f}s)")
 
     return result
 
