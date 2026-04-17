@@ -1,5 +1,5 @@
 import pandas as pd
-from Parametrar_enum import z_parametrar
+from Parametrar_enum import z_parametrar, Parametrar
 from pathlib import Path
 import json
 import matplotlib.pyplot as plt
@@ -14,7 +14,7 @@ file_path = BASE_DIR / "Data" / "Dataframes" / "merged_df_with_z_vb.parquet"
 df = pd.read_parquet(file_path)
 data = df.to_dict(orient="index")
 
-features = [param.value for param in z_parametrar] 
+features = [param.value for param in Parametrar] 
 # ------------------------------------------------------------
 # Bygger DataFrame
 # ------------------------------------------------------------
@@ -59,7 +59,7 @@ corr_matrix = df[valid_feature].corr()
 
 print(corr_matrix.round(3))
 
-corr_matrix.round(3).to_excel(Path(__file__).resolve().parent / "correlation_matrix.xlsx")
+corr_matrix.round(3).to_excel(Path(__file__).resolve().parent / "correlation_matrix_without_z.xlsx")
 
 corr_pairs = corr_matrix.unstack()
 
@@ -83,4 +83,4 @@ print(corr_pairs[["Var1", "Var2", "Correlation"]].head(20).round(3))
 # ------------------------------------------------------------
 # Sparar starkt korrelerade par till csv
 # ------------------------------------------------------------
-corr_pairs[["Var1", "Var2", "Correlation"]].to_excel(Path(__file__).resolve().parent / "top_correlation_pairs.xlsx", index=False )
+corr_pairs[["Var1", "Var2", "Correlation"]].to_excel(Path(__file__).resolve().parent / "top_correlation_pairs_without_z.xlsx", index=False )
