@@ -159,12 +159,11 @@ class Groups_Tom(Enum):
     LOG_MCAP = ("z_LOG_MCAP", None)
     REV1 = ("z_REV1", None)
     TURNOVER = ("z_TURNOVER", None)
-    VOL12 = ("z_VOL12", None)
 
     value = (["z_BM", "z_EP", "z_CFP"], lambda df: (df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3)
-    profitability = (["z_ROA", "z_OP", "z_GP"], lambda df: (df["z_ROA"] + df["z_OP"] + df["z_GP"]) / 3 )
+    profitability = (["z_ROA", "z_OP", "z_GP", "z_ROE"], lambda df: (df["z_ROA"] + df["z_OP"] + df["z_GP"] + df["z_ROE"]) / 4 )
     momentum = (["z_MOM12_1", "z_MOM6_1"], lambda df: (df["z_MOM12_1"] + df["z_MOM6_1"]) / 2)
-    financial_health = (["z_SOLIDITY", "z_LEVERAGE"], lambda df: (df["z_SOLIDITY"] + df["z_LEVERAGE"]) / 2)
+    financial_health = (["z_SOLIDITY", "z_LEVERAGE", "z_VOL12"], lambda df: (df["z_SOLIDITY"] + df["z_LEVERAGE"] + df["z_VOL12"]) / 3)
 
     def __init__(self, cols, func):
         self.cols = cols if isinstance(cols, list) else [cols]
