@@ -347,6 +347,8 @@ def build_panel(crsp_path, compustat_path,
     df['ROA'] = df['ebit'] / df['total_assets']
     df['OP'] = df['ebit'] / df['book_equity']
     df.loc[df['book_equity'].abs() < 1e-6, 'OP'] = np.nan
+    df['ROE'] = df['pretax_income'] / df['book_equity']
+    df.loc[df['book_equity'].abs() < 1e-6, 'ROE'] = np.nan
     df['GP'] = (df['revenue'] - df['cogs'].fillna(0)) / df['total_assets']
     if 'oper_cashflow' in df.columns:
         df['CFP'] = df['oper_cashflow'] / df['market_cap']
@@ -434,7 +436,7 @@ def build_panel(crsp_path, compustat_path,
 
     # Winsorize extreme values at 1st/99th percentile per month
     # (more robust than fixed ±10 clip — adapts to the cross-section each month)
-    winsorize_cols = ['BM', 'EP', 'ROA', 'LEVERAGE', 'GP', 'OP', 'CFP', 'SOLIDITY',
+    winsorize_cols = ['BM', 'EP', 'ROA', 'ROE', 'LEVERAGE', 'GP', 'OP', 'CFP', 'SOLIDITY',
                       'ASSET_GROWTH', 'SALES_GROWTH_YOY', 'MOM12_1', 'MOM6_1',
                       'REV1', 'VOL12', 'TURNOVER', 'MARGIN', 'GROWTH',
                       'MARKNADSRISK', 'FORETAGSRISK', 'CAPALLOC']
@@ -473,7 +475,7 @@ class ExpandingOOSModel(FactorInvestingModel):
 
     # All stock-level factors we compute
     STOCK_FACTORS = [
-        'BM', 'EP', 'CFP', 'ROA', 'OP', 'GP', 'MARGIN', 'GROWTH',
+        'BM', 'EP', 'CFP', 'ROA', 'ROE', 'OP', 'GP', 'MARGIN', 'GROWTH',
         'LEVERAGE', 'SOLIDITY', 'LOG_MCAP',
         'ASSET_GROWTH', 'SALES_GROWTH_YOY',
         'MOM12_1', 'MOM6_1', 'REV1', 'VOL12', 'TURNOVER',
