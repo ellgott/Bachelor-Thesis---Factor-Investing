@@ -778,20 +778,29 @@ class ExpandingOOSModel(FactorInvestingModel):
 
             for d in dates:
                 month_data = oos[oos['date'] == d].dropna(subset=['pred_ret', 'actual_ret'])
-                if len(month_data) < n_long + n_short:
+                if len(month_data) < n_long:
                     continue
 
                 # Rebalance: pick new long/short stocks
                 if d in rebal_dates or longs is None:
                     ranked = month_data.sort_values('pred_ret', ascending=False)
                     longs = set(ranked.head(n_long)['stock_id'])
-                    shorts = set(ranked.tail(n_short)['stock_id'])
+                    if len(month_data) >= n_long + n_short:
+                        shorts = set(ranked.tail(n_short)['stock_id'])
+                    else:
+                        shorts = set()  # not enough for short side
                     rebalanced = True
                 else:
                     rebalanced = False
 
                 long_ret = month_data[month_data['stock_id'].isin(longs)]['actual_ret'].mean()
-                short_ret = month_data[month_data['stock_id'].isin(shorts)]['actual_ret'].mean()
+
+                if shorts:
+                    short_ret = month_data[month_data['stock_id'].isin(shorts)]['actual_ret'].mean()
+                    ls_ret = 0.5 * long_ret - 0.5 * short_ret
+                else:
+                    short_ret = np.nan
+                    ls_ret = np.nan
 
                 records.append({
                     'date': d,
@@ -811,8 +820,12 @@ class ExpandingOOSModel(FactorInvestingModel):
     # METRICS  (same 18 as the group's MLflow setup)
     # ───────────────────────────────────────────────────────────
 
-    def compute_metrics(self, period='live'):
-        """Compute all 18 metrics matching the group's ValidationV1_sc format."""
+    def compute_metrics(self, period='live', use_ls=False):
+        """Compute all metrics matching the group's ValidationV1_sc format.
+        
+        If use_ls=True, portfolio metrics (Sharpe, return, drawdown, etc.)
+        are computed from ls_ret instead of long_ret.
+        """
         m = {}
         if self._oos_results is None or period not in self._oos_results:
             return m
@@ -825,7 +838,7 @@ class ExpandingOOSModel(FactorInvestingModel):
         actual = oos['actual_ret'].values
         resid = actual - pred
         n = len(actual)
-        k = len(self._features) or 1
+        k = len(self._features) if hasattr(self, '_features') and self._features else 1
 
         # Regression metrics
         mse = np.mean(resid ** 2)
@@ -841,7 +854,8 @@ class ExpandingOOSModel(FactorInvestingModel):
         # Portfolio metrics
         if period in self._portfolios:
             p = self._portfolios[period]
-            rets = p['long_ret'].dropna().values
+            ret_col = 'ls_ret' if use_ls else 'long_ret'
+            rets = p[ret_col].dropna().values
             if len(rets) > 0:
                 avg = np.mean(rets)
                 m['Ann_Return'] = (1 + avg) ** 12 - 1
@@ -854,7 +868,7 @@ class ExpandingOOSModel(FactorInvestingModel):
                 m['Months'] = float(len(rets))
                 m['Turnover'] = float(p['rebalanced'].sum() / len(p))
 
-        # IC metrics (monthly rank correlation between predicted and actual)
+        # IC metrics (monthly correlation between predicted and actual)
         ics = []
         for _, g in oos.groupby('date'):
             if len(g) < 5:
