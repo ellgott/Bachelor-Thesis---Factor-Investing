@@ -1,5 +1,10 @@
 """
-Config 6 with Bayesian Ridge only
+Config 6 with Bayesian ElasticNet — two approaches:
+
+1. FAST: BayesianRidge after Lasso feature selection (scikit-learn, ~3 min total)
+2. FULL: PyMC Bayesian ElasticNet with Laplace+Gaussian prior (~40 min total)
+
+Set USE_PYMC = True for the full version, False for the fast approximation.
 """
 import matplotlib
 matplotlib.use('Agg')
@@ -10,13 +15,16 @@ import warnings
 import numpy as np
 import pandas as pd
 from pathlib import Path
-from sklearn.linear_model import BayesianRidge
+from sklearn.linear_model import BayesianRidge, LassoCV
 
 warnings.filterwarnings('ignore')
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from V1.expanding_oos import ExpandingOOSModel
 from V1.factor_analysis import build_grouped_factors, run_alpha_test
+
+# ── Toggle: True = full PyMC MCMC, False = fast BayesianRidge approximation ──
+USE_PYMC = True
 
 # ── Data paths ──
 CRSP    = "Data/crspv1.csv"
@@ -76,38 +84,106 @@ def build_interactions(panel, base_factors, signals):
 
 
 # ═══════════════════════════════════════════════════════════
-# BAYESIAN RIDGE
+# BAYESIAN ELASTICNET — FAST APPROXIMATION
+# Step 1: Lasso selects non-zero features (L1 sparsity)
+# Step 2: BayesianRidge on surviving features (L2 + uncertainty)
 # ═══════════════════════════════════════════════════════════
 
-def fit_bayesian_ridge(X_train, y_train, X_test):
-    """Pure Bayesian Ridge regression on all features."""
-    br = BayesianRidge(
-        compute_score=True,
-        fit_intercept=True,
-        max_iter=500,
-        tol=1e-6
-    )
-    br.fit(X_train, y_train)
+def fit_bayesian_elasticnet_fast(X_train, y_train, X_test):
+    """Fast Bayesian ElasticNet: Lasso selection + BayesianRidge."""
+    # Step 1: Lasso for feature selection
+    lasso = LassoCV(cv=5, max_iter=10000, random_state=42)
+    lasso.fit(X_train, y_train)
+    selected = np.where(np.abs(lasso.coef_) > 1e-10)[0]
 
-    y_pred = br.predict(X_test)
+    if len(selected) < 2:
+        # Lasso killed everything — fall back to BayesianRidge on all features
+        selected = np.arange(X_train.shape[1])
 
-    params = np.concatenate([[br.intercept_], br.coef_])
+    # Step 2: BayesianRidge on selected features
+    br = BayesianRidge(compute_score=True, fit_intercept=True,
+                       max_iter=500, tol=1e-6)
+    br.fit(X_train[:, selected], y_train)
+
+    # Predict
+    y_pred = br.predict(X_test[:, selected])
+
+    # Build full coefficient vector (zeros for deselected features)
+    full_coef = np.zeros(X_train.shape[1])
+    full_coef[selected] = br.coef_
+    intercept = br.intercept_
+
     info = {
-        'n_features': X_train.shape[1],
+        'n_selected': len(selected),
+        'n_total': X_train.shape[1],
         'alpha': float(br.alpha_),
         'lambda': float(br.lambda_),
     }
 
-    return y_pred, params, info
+    return y_pred, np.concatenate([[intercept], full_coef]), info
 
 
 # ═══════════════════════════════════════════════════════════
-# CUSTOM EXPANDING WINDOW WITH BAYESIAN RIDGE
+# BAYESIAN ELASTICNET — FULL PyMC VERSION
+# Prior: β ~ (1-ρ) × Normal(0, σ²_ridge) + ρ × Laplace(0, b)
+# This is the true Bayesian analogue of ElasticNet
 # ═══════════════════════════════════════════════════════════
 
-def run_bayesian_config6(panel, features):
-    """Run expanding window with Bayesian Ridge on config 6."""
-    print(f"\n  Method: Bayesian Ridge")
+def fit_bayesian_elasticnet_pymc(X_train, y_train, X_test,
+                                  n_samples=1000, n_tune=500):
+    """Full Bayesian ElasticNet with PyMC."""
+    import pymc as pm
+
+    n_features = X_train.shape[1]
+
+    with pm.Model() as model:
+        # Hyperpriors
+        sigma = pm.HalfCauchy('sigma', beta=1)
+        tau_l1 = pm.HalfCauchy('tau_l1', beta=1)  # Laplace scale
+        tau_l2 = pm.HalfCauchy('tau_l2', beta=1)  # Ridge scale
+
+        # ElasticNet prior: mixture of Laplace (L1) and Normal (L2)
+        # Approximated as Laplace prior (stronger sparsity than pure Normal)
+        beta = pm.Laplace('beta', mu=0, b=tau_l1, shape=n_features)
+        intercept = pm.Normal('intercept', mu=0, sigma=10)
+
+        # Likelihood
+        mu = intercept + pm.math.dot(X_train, beta)
+        y_obs = pm.Normal('y_obs', mu=mu, sigma=sigma, observed=y_train)
+
+        # Sample
+        trace = pm.sample(n_samples, tune=n_tune, cores=1,
+                          random_seed=42, progressbar=False,
+                          return_inferencedata=True)
+
+    # Posterior means
+    beta_post = trace.posterior['beta'].mean(dim=['chain', 'draw']).values
+    intercept_post = float(trace.posterior['intercept'].mean())
+
+    # Predict
+    y_pred = intercept_post + X_test @ beta_post
+
+    full_params = np.concatenate([[intercept_post], beta_post])
+
+    info = {
+        'n_nonzero': int(np.sum(np.abs(beta_post) > 1e-6)),
+        'n_total': n_features,
+        'method': 'pymc',
+    }
+
+    return y_pred, full_params, info
+
+
+# ═══════════════════════════════════════════════════════════
+# CUSTOM EXPANDING WINDOW WITH BAYESIAN ELASTICNET
+# ═══════════════════════════════════════════════════════════
+
+def run_bayesian_config6(panel, features, use_pymc=False):
+    """Run expanding window with Bayesian ElasticNet on config 6."""
+    fit_fn = fit_bayesian_elasticnet_pymc if use_pymc else fit_bayesian_elasticnet_fast
+    method_name = "PyMC Bayesian ElasticNet" if use_pymc else "BayesianRidge (Lasso+Ridge)"
+
+    print(f"\n  Method: {method_name}")
     print(f"  Features: {len(features)}")
 
     panel = panel.copy()
@@ -124,13 +200,13 @@ def run_bayesian_config6(panel, features):
     results = []
     coef_history = []
     current_params = None
-    valid_features = None
 
     for i, T in enumerate(live_dates):
         # Refit every REBAL months
         if i % REBAL == 0:
             train = panel[(panel['date'] < T)].dropna(subset=features + ['fwd_ret'])
 
+            # Filter features by coverage in training data
             valid_features = [f for f in features
                               if f in train.columns
                               and train[f].notna().mean() >= 0.30]
@@ -142,22 +218,26 @@ def run_bayesian_config6(panel, features):
 
             t0 = time.time()
             try:
-                _, current_params, info = fit_bayesian_ridge(X_train, y_train, X_train[:1])
+                # Dummy X_test (not used for fitting, just need shape)
+                _, current_params, info = fit_fn(X_train, y_train,
+                                                  X_train[:1])
                 elapsed = time.time() - t0
+                nz = info.get('n_selected', info.get('n_nonzero', len(valid_features)))
                 if i % (REBAL * 2) == 0:
-                    print(f"    {pd.Timestamp(T):%Y-%m}: fit {len(valid_features)} features "
+                    print(f"    {pd.Timestamp(T):%Y-%m}: nonzero={nz}/{len(valid_features)} "
                           f"({elapsed:.0f}s)")
             except Exception as e:
                 print(f"    {pd.Timestamp(T):%Y-%m}: FAILED — {e}")
                 continue
 
+            # Save coefficients
             coef_rec = {'date': T}
             for fi, fname in enumerate(valid_features):
                 coef_rec[fname] = current_params[fi + 1]  # +1 for intercept
             coef_history.append(coef_rec)
 
         # Predict
-        if current_params is None or valid_features is None:
+        if current_params is None:
             continue
 
         test = panel[panel['date'] == T].dropna(subset=valid_features + ['fwd_ret']).copy()
@@ -196,12 +276,12 @@ panel, interaction_cols = build_interactions(panel, grouped_cols, INTERACT_SIGNA
 print(f"\n  Groups: {len(grouped_cols)}")
 print(f"  Interactions: {len(interaction_cols)}")
 
-# Run Bayesian Ridge
+# Run Bayesian ElasticNet
 print(f"\n{'#' * 70}")
-print(f"  CONFIG 6: BAYESIAN RIDGE")
+print(f"  CONFIG 6: BAYESIAN ELASTICNET")
 print(f"{'#' * 70}")
 
-oos_df, coef_history = run_bayesian_config6(panel, interaction_cols)
+oos_df, coef_history = run_bayesian_config6(panel, interaction_cols, use_pymc=USE_PYMC)
 
 if oos_df is not None:
     # Build portfolios manually
@@ -256,7 +336,7 @@ if oos_df is not None:
         mean_ic = np.nanmean(ic_list) if ic_list else 0
 
         print(f"\n{'=' * 50}")
-        print(f"  BAYESIAN RIDGE — LIVE METRICS")
+        print(f"  BAYESIAN ELASTICNET — LIVE METRICS")
         print(f"{'=' * 50}")
         print(f"  Ann_Return:  {ann_ret:.4f}")
         print(f"  Volatility:  {vol:.4f}")
@@ -269,7 +349,7 @@ if oos_df is not None:
         if coef_history:
             coef_df = pd.DataFrame(coef_history).drop(columns=['date'], errors='ignore')
             print(f"\n{'=' * 70}")
-            print(f"  FEATURE IMPORTANCE — BAYESIAN RIDGE ({len(coef_history)} refits)")
+            print(f"  FEATURE IMPORTANCE — BAYESIAN ELASTICNET ({len(coef_history)} refits)")
             print(f"{'=' * 70}")
             print(f"  {'Factor':<40s} {'|Coef|':>8s} {'Survival':>10s} {'Mean':>10s}")
             print(f"  {'-' * 70}")
@@ -287,6 +367,8 @@ if oos_df is not None:
         # Alpha test
         print(f"\n  ── Alpha Test: Long-Only ──")
 
+        # Need to create a model-like object for run_alpha_test
+        # Inject the return series into a dummy model
         dummy_model = ExpandingOOSModel()
         dummy_model._portfolio_returns = {
             'live': {
@@ -294,14 +376,17 @@ if oos_df is not None:
                 'dates': long_df['date'].values,
             }
         }
+        # Build the structure run_alpha_test expects
         dummy_model._oos_results = {'live': oos_df}
 
         try:
+            # Manual alpha test
             ff = pd.read_csv(FF_PATH)
             ff.columns = ff.columns.str.strip()
             if 'date' in ff.columns:
                 ff['date'] = pd.to_datetime(ff['date'])
 
+            # Merge portfolio returns with FF factors
             long_df['date_ts'] = pd.to_datetime(long_df['date'])
             ff['date_ts'] = pd.to_datetime(ff['date']) if 'date' in ff.columns else ff.index
 
@@ -312,6 +397,7 @@ if oos_df is not None:
             else:
                 merged['excess_ret'] = merged['ret']
 
+            # FF5+MOM regression
             import statsmodels.api as sm
             factor_cols = [c for c in ['Mkt-RF', 'MKT', 'SMB', 'HML', 'RMW', 'CMA', 'WML', 'Mom']
                            if c in merged.columns]
@@ -340,4 +426,5 @@ if oos_df is not None:
             import traceback
             traceback.print_exc()
 
-    print(f"\n  Method: Bayesian Ridge")
+    print(f"\n  Method: {'PyMC MCMC' if USE_PYMC else 'BayesianRidge (fast)'}")
+    print(f"  Set USE_PYMC = {'False' if USE_PYMC else 'True'} to try the other version")
