@@ -358,8 +358,6 @@ class FactorInvestingModel():
 
         y_pred_excess = self.model.predict(X)
 
-        #y_pred_return = [e+self.test_meta[i]['Mean_return_ahead'] for i,e in enumerate(y_pred_excess)] #pred return (utöver index) ihop med den faktiska indexutvecklingen
-
         return y_pred_excess, y_true_excess
 
 
