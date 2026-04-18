@@ -1,19 +1,27 @@
 """
 Systematic robustness — 1332 model fits, each evaluated LO + LS.
-
+ 
 Grid:
-  37 rolling windows (5yr×17, 10yr×12, 15yr×7, 21yr×1)
+  Window splits:
+  - 5-year windows:  17 periods (yr 1-5, 2-6, ..., 17-21), 50/50 train/live
+  - 10-year windows: 12 periods (yr 1-10, 2-11, ..., 12-21), 50/50 train/live
+  - 15-year windows:  7 periods (yr 1-15, 2-16, ..., 7-21), 50/50 train/live
+  - 21-year window:   1 period (full data), 50/50 train/live
+ 
+    37 periods
   × 3 configs (raw_22, grouped_8, grouped_interactions_72)
   × 3 regressions (OLS, ElasticNet, BayesianRidge)
   × 4 dt (1, 3, 6, 12)
   = 1332 model fits
-
+ 
 Each fit is evaluated with both long-only and long/short metrics.
+Totalling 2664 versions.
+ 
 Both portfolio variants get their own Sharpe, return, drawdown, and alpha.
-
+ 
 Interactions are built INSIDE each window to avoid look-ahead bias
 in macro signal standardization.
-
+ 
 No plots displayed. Start and walk away.
 """
 import matplotlib
