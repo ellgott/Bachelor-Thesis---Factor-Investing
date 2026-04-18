@@ -36,7 +36,7 @@ N_SHORT  = 100
 # Which ticker to show predicted vs actual for
 TICKER_TO_INSPECT = 'AAPL'
 
-INTERACT_SIGNALS = ['VIX', 'VVIX',
+INTERACT_SIGNALS = ['VIX', 'VVIX', 'VVIX_VIX',
                     'credit_spread', 'term_spread', 'inflation_yoy',
                     'rate_change', 'ip_growth_yoy', 'unemployment_change']
 
