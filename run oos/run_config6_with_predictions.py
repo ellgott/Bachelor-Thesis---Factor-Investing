@@ -25,7 +25,7 @@ FG      = "Data/fear-greed-index.csv"
 SP500   = "Data/sp500_prices_2004_2024.csv"
 FF_PATH = "Data/ff_factors_official_2004_2024.csv"
 
-DT       = 1
+DT       = 3
 REG      = 'elasticnet'
 VAL_M    = 0
 LIVE_M   = 126
