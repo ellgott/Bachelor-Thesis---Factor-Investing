@@ -4,13 +4,17 @@ Systematic robustness — 3840 model fits × 6 portfolio variants = 23040 versio
 Data: 2005-01 to 2024-12 (20 years, 240 months).
 2004 excluded entirely.
 
-Grid:
-  Window splits (6-month rolling step, 50/50 train/live):
-  - 5-year windows:  31 periods
-  - 10-year windows: 21 periods
-  - 15-year windows: 11 periods
-  - 20-year window:   1 period
-  Total: 64 windows
+# Grid:
+# Window splits (6-month rolling step, 50/50 train/live):
+# - 5-year windows: 31 periods
+#   Examples: months 1-60 (train 1-30, live 31-60), 7-66 (train 7-36, live 37-66), ..., 181-240 (train 181-210, live 211-240)
+# - 10-year windows: 21 periods
+#   Examples: months 1-120 (train 1-60, live 61-120), 7-126 (train 7-66, live 67-126), ..., 121-240 (train 121-180, live 181-240)
+# - 15-year windows: 11 periods
+#   Examples: months 1-180 (train 1-90, live 91-180), 7-186 (train 7-96, live 97-186), ..., 61-240 (train 61-150, live 151-240)
+# - 20-year window: 1 period
+#   Example: months 1-240 (train 1-120, live 121-240)
+# Total: 64 windows
 
   × 3 configs (raw_22, grouped_8, grouped_interactions_72)
   × 4 regressions (OLS, Lasso, ElasticNet, BayesianRidge)
