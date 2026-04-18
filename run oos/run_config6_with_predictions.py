@@ -42,7 +42,12 @@ INTERACT_SIGNALS = ['VIX', 'VVIX', 'VVIX_VIX',
 
 
 def build_interactions(panel, base_factors, signals):
-    """Build interaction terms between base factors and macro/sentiment signals."""
+    """Build interaction terms between base factors and macro/sentiment signals.
+    
+    Base factors are z-scored cross-sectionally per month (they vary across stocks).
+    Macro signals are standardized over TIME (they are constant within a month,
+    so cross-sectional z-scoring would give zero).
+    """
     interaction_cols = []
     fac_z_cols = {}
     for fac in base_factors:
@@ -58,17 +63,21 @@ def build_interactions(panel, base_factors, signals):
     for signal in signals:
         if signal not in panel.columns:
             continue
-        sig_z = f'_sz_{signal}'
-        panel[sig_z] = panel.groupby('date')[signal].transform(
-            lambda x: (x - x.mean()) / x.std() if x.std() > 0 else 0)
-        panel[sig_z] = panel[sig_z].fillna(0)
+        sig_std = f'_ss_{signal}'
+        monthly_vals = panel.groupby('date')[signal].first()
+        ts_mean = monthly_vals.mean()
+        ts_std = monthly_vals.std()
+        if ts_std < 1e-10:
+            continue
+        panel[sig_std] = (panel[signal] - ts_mean) / ts_std
+        panel[sig_std] = panel[sig_std].fillna(0)
 
         for fac, fac_z in fac_z_cols.items():
             name = f'{signal}_x_{fac}'
-            panel[name] = panel[sig_z] * panel[fac_z]
+            panel[name] = panel[sig_std] * panel[fac_z]
             interaction_cols.append(name)
 
-        panel.drop(columns=[sig_z], inplace=True)
+        panel.drop(columns=[sig_std], inplace=True)
 
     panel.drop(columns=list(fac_z_cols.values()), inplace=True, errors='ignore')
     return panel, interaction_cols
