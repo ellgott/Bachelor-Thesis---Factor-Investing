@@ -52,7 +52,7 @@ EXPERIMENT_NAME = 'Rolling Window Robustness (296 tests)'
 # ── Fixed settings ──
 REBAL   = 3
 N_LONG  = 100
-N_SHORT = 0
+N_SHORT = 100
 REG     = 'elasticnet'
 
 DT_LIST = [1, 3, 6, 12]
@@ -193,24 +193,14 @@ def run_single_test(panel, features, dt, train_months, live_months, test_name):
         print(f"    SKIP: insufficient live data")
         return None
 
-    # Alpha tests
+    # Alpha test (long-only only)
     lo_a = lo_t = lo_p = None
-    ls_a = ls_t = ls_p = None
     try:
         alpha_lo = run_alpha_test(model, period='live', use_ls=False, ff_path=FF_PATH)
         if alpha_lo is not None and 'FF5_MOM' in alpha_lo.index:
             lo_a = alpha_lo.loc['FF5_MOM', 'alpha_annual']
             lo_t = alpha_lo.loc['FF5_MOM', 'alpha_tstat']
             lo_p = alpha_lo.loc['FF5_MOM', 'alpha_pvalue']
-    except Exception:
-        pass
-
-    try:
-        alpha_ls = run_alpha_test(model, period='live', use_ls=True, ff_path=FF_PATH)
-        if alpha_ls is not None and 'FF5_MOM' in alpha_ls.index:
-            ls_a = alpha_ls.loc['FF5_MOM', 'alpha_annual']
-            ls_t = alpha_ls.loc['FF5_MOM', 'alpha_tstat']
-            ls_p = alpha_ls.loc['FF5_MOM', 'alpha_pvalue']
     except Exception:
         pass
 
@@ -227,7 +217,6 @@ def run_single_test(panel, features, dt, train_months, live_months, test_name):
         'live_months_actual': metrics.get('Months'),
         'n_features': len(valid),
         'lo_alpha_ann': lo_a, 'lo_alpha_t': lo_t, 'lo_alpha_p': lo_p,
-        'ls_alpha_ann': ls_a, 'ls_alpha_t': ls_t, 'ls_alpha_p': ls_p,
         'elapsed_sec': elapsed,
     }
 
@@ -363,10 +352,6 @@ for w in windows:
                                 mlflow.log_metric('LO_alpha_annual', result['lo_alpha_ann'])
                                 mlflow.log_metric('LO_alpha_tstat', result['lo_alpha_t'])
                                 mlflow.log_metric('LO_alpha_pvalue', result['lo_alpha_p'])
-                            if result['ls_alpha_ann'] is not None:
-                                mlflow.log_metric('LS_alpha_annual', result['ls_alpha_ann'])
-                                mlflow.log_metric('LS_alpha_tstat', result['ls_alpha_t'])
-                                mlflow.log_metric('LS_alpha_pvalue', result['ls_alpha_p'])
                     except Exception as e:
                         print(f"    MLflow: {e}")
 
