@@ -1,5 +1,5 @@
 import pandas as pd
-from Parametrar_enum import Alla_parametrar
+from Parametrar_enum import z_parametrar, Parametrar
 from pathlib import Path
 import json
 import matplotlib.pyplot as plt
@@ -9,25 +9,12 @@ import matplotlib.pyplot as plt
 # ------------------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parent.parent # Hämta data ur mappen Data/ och sätter home-directory till föregående mapp
         
-file_path = BASE_DIR / "Data" / "merged_dic_v1.js"
+file_path = BASE_DIR / "Data" / "Dataframes" / "merged_df_with_z_vb.parquet"
 
-with open(file_path, "r", encoding="utf-8") as f:
-    data = json.load(f)
+df = pd.read_parquet(file_path)
+data = df.to_dict(orient="index")
 
-exclude = [Alla_parametrar.CUSIP.value,
-           Alla_parametrar.NCUSIP.value,
-           Alla_parametrar.PERMCO.value,
-           Alla_parametrar.TICKER.value,
-           Alla_parametrar.COMNAM.value,
-           Alla_parametrar.conm.value,
-           Alla_parametrar.EXCHCD.value,
-           Alla_parametrar.SHRCD.value,
-           Alla_parametrar.SICCD.value,
-           Alla_parametrar.sic.value,
-           Alla_parametrar.naics.value,
-           Alla_parametrar.NAICS.value
-           ]
-features = [param.value for param in Alla_parametrar if param.value not in exclude] 
+features = [param.value for param in Parametrar] 
 # ------------------------------------------------------------
 # Bygger DataFrame
 # ------------------------------------------------------------
@@ -72,7 +59,7 @@ corr_matrix = df[valid_feature].corr()
 
 print(corr_matrix.round(3))
 
-corr_matrix.round(3).to_excel(Path(__file__).resolve().parent / "correlation_matrix.xlsx")
+corr_matrix.round(3).to_excel(Path(__file__).resolve().parent / "correlation_matrix_without_z.xlsx")
 
 corr_pairs = corr_matrix.unstack()
 
@@ -96,4 +83,4 @@ print(corr_pairs[["Var1", "Var2", "Correlation"]].head(20).round(3))
 # ------------------------------------------------------------
 # Sparar starkt korrelerade par till csv
 # ------------------------------------------------------------
-corr_pairs[["Var1", "Var2", "Correlation"]].to_excel(Path(__file__).resolve().parent / "top_correlation_pairs.xlsx", index=False )
+corr_pairs[["Var1", "Var2", "Correlation"]].to_excel(Path(__file__).resolve().parent / "top_correlation_pairs_without_z.xlsx", index=False )

@@ -7,7 +7,7 @@ from Tests.ValidationV1_sc import *
 import matplotlib.pyplot as plt
 
 
-def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers=None):
+def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name, layers=None):
 
     mlflow.set_tracking_uri("sqlite:///C:/Users/eliza/Desktop/Kandidatarbetet/Tests/mlflow.db")
 
@@ -44,7 +44,7 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
                   'Months predicted ahead': dt,
                   'Regression type': reg_name,
                   'Test dates': test_span,
-                  'Training parameters': parametrar,
+                  'Training parameters': parameter_name,
                   'Datapoints used in training': Model.data_points,
                   'Hidden layers': layers
     }
@@ -66,7 +66,7 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
 
     print(np.corrcoef(predicted_return, true_return))
    
-    plt.plot(np.arange(len(true_return)), true_return, label='True')
-    plt.plot(np.arange(len(true_return)), predicted_return, label='Predicted')
-    plt.legend()
-    plt.show()
+    #plt.plot(np.arange(len(true_return)), true_return, label='True')
+    #plt.plot(np.arange(len(true_return)), predicted_return, label='Predicted')
+    #plt.legend()
+    #plt.show()

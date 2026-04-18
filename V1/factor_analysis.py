@@ -36,25 +36,24 @@ warnings.filterwarnings("ignore")
 # The composite is the equal-weighted average of the z-scored components.
 
 FACTOR_GROUPS = {
-    'VALUE':           ['BM', 'EP', 'CFP'],                          # Price vs fundamentals
-    'MOMENTUM':        ['MOM12_1', 'MOM6_1'],                         # Past winners
-    'QUALITY':         ['ROA', 'OP', 'GP', 'MARGIN'],                    # Profitability (4 measures)
-    'SIZE':            ['LOG_MCAP'],                                   # Market cap
-    'GROWTH':          ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC'], # Asset + sales + earnings growth
-    'REVERSAL':        ['REV1'],                                       # Short-term reversal
-    'LIQUIDITY':       ['TURNOVER'],                                   # Trading activity
-    'FIRM_RISK':       ['LEVERAGE', 'VOL12'],                          # Firm-level: financial + total volatility
-    'SYSTEMATIC_RISK': ['MARKNADSRISK'],                               # Market-level: CAPM beta (36-mo rolling)
+    'VALUE':     ['BM', 'EP', 'CFP'],                                        # 3: price vs fundamentals
+    'MOMENTUM':  ['MOM12_1', 'MOM6_1'],                                       # 2: return continuation
+    'QUALITY':   ['ROA', 'ROE', 'OP', 'GP', 'MARGIN'],                        # 5: profitability
+    'SIZE':      ['LOG_MCAP'],                                                # 1: market cap
+    'GROWTH':    ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC'],  # 4: expansion
+    'REVERSAL':  ['REV1'],                                                    # 1: short-term reversal
+    'LIQUIDITY': ['TURNOVER'],                                                # 1: trading activity
+    'RISK':      ['LEVERAGE', 'SOLIDITY', 'VOL12', 'MARKNADSRISK', 'FORETAGSRISK'],  # 5: multi-dimensional risk
 }
 
 SIGN_FLIP = {
-    'LEVERAGE': -1,
-    'VOL12': -1,
-    'LOG_MCAP': -1,
-    'CAPALLOC': -1,         # Issuance dilutes → flip
-    # MARKNADSRISK is NOT flipped. CAPM predicts positive relationship (high
-    # beta → high return), but Frazzini & Pedersen (2014) show the opposite
-    # empirically. ElasticNet decides the sign.
+    'LEVERAGE':     -1,    # High debt = bad
+    'VOL12':        -1,    # High volatility = bad
+    'LOG_MCAP':     -1,    # Small cap premium (Banz 1981)
+    'CAPALLOC':     -1,    # Share issuance dilutes
+    'MARKNADSRISK': -1,    # Betting against beta (Frazzini-Pedersen 2014)
+    'FORETAGSRISK': -1,    # IVOL puzzle (Ang et al. 2006)
+    # SOLIDITY not flipped: high equity/assets = safe = good (natural direction)
 }
 
 

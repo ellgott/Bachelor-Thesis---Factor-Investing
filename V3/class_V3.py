@@ -5,6 +5,8 @@ import pymc as pm
 import arviz as az
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet, BayesianRidge
 from sklearn.neural_network import MLPRegressor
+from V1.Parametrar_enum import Groups
+from enum import Enum
 
 
 import warnings
@@ -36,9 +38,9 @@ class FactorInvestingModel():
         )
 
 
-        print("After datetime conversion:")
-        print(self.df[self.date_col].head())
-        print("NaT in date:", self.df[self.date_col].isna().sum())
+        #print("After datetime conversion:")
+        #print(self.df[self.date_col].head())
+        #print("NaT in date:", self.df[self.date_col].isna().sum())
 
         # Tar bort rader utan id eller datum
         self.df = self.df.dropna(subset=[self.id_col, self.date_col])
@@ -53,7 +55,10 @@ class FactorInvestingModel():
 
     def chooseParameters(self, parameters, time_span, dt):
 
-        self.parameters = parameters # Välj paramterar
+        self.original_parameters = parameters
+        self._build_selected_group_features(parameters)
+
+        self.parameters = [self._parameter_name(p) for p in parameters] # Lista med alla valda parametrar i str-format, används för att bygga matriserna
         self.dt = dt
 
         start = pd.to_datetime(time_span[0])
@@ -65,7 +70,11 @@ class FactorInvestingModel():
         self.df['PRC_ahead'] = self.df.groupby(self.id_col)['PRC'].shift(-self.dt) # Denna rad intressant
 
         # beräkna avkastning
-        self.df['Return_ahead'] = self.df['PRC_ahead'] / self.df['PRC'] - 1
+        self.df["Return_ahead"] = (
+            self.df
+            .groupby(self.id_col)["ret_monthly"]
+            .transform(lambda x: (1 + x.shift(-1)).rolling(dt).apply(np.prod, raw=True) - 1)
+        )
 
         # ta bort rader där vi saknar framtida värde
         self.df = self.df.dropna(subset=['Return_ahead'])
@@ -75,7 +84,6 @@ class FactorInvestingModel():
 
         self.df['Excess_return'] = self.df['Return_ahead'] - self.df['Mean_return_ahead']
 
-        print(self.df[['PRC', 'PRC_ahead', 'Return_ahead', 'Mean_return_ahead', 'Excess_return', self.date_col]].head(20))
     
     def _convertToFloat(self,d):
         try:
@@ -97,13 +105,27 @@ class FactorInvestingModel():
             return None
         
         return x
+
+ 
+    def _parameter_name(self, p):
+        if isinstance(p, str):
+            return p
+        if isinstance(p, Enum):
+            if isinstance(p.value, str):
+                return p.value
+            return p.name
+        return str(p)
+    
+
+    def _build_selected_group_features(self, parameters):
+        for p in parameters:
+            if isinstance(p, Groups):
+                self.df[p.name] = p.compute(self.df)
     
         
     def buildFloatMatrice(self, test=False):
 
         """Bygger matriser med alla valda parametrar i det valda tidsspannet"""
-
-        self.df = self.df.sort_values([self.id_col, self.date_col])
 
         if test==False:
             (start_year, start_month), (end_year, end_month) = self.time_span
@@ -119,28 +141,15 @@ class FactorInvestingModel():
         df_filtered = self.df[(self.df[self.date_col] >= start_date) &(self.df[self.date_col] <= end_date)]
 
         if test == False:
-            print("Paramteters:")
-            n=1
-            for p in self.parameters:
-                print(f'{n}: {p.value}')
-                n+=1
             print("time_span:", self.time_span)
-            print("Global min date:", self.df[self.date_col].min())
-            print("Global max date:", self.df[self.date_col].max())
-            print("Number of rows:", len(self.df))
+            print("Local min date:", df_filtered[self.date_col].min())
+            print("Local max date:", df_filtered[self.date_col].max())
+            print("Number of rows:", len(df_filtered))
             print("Number of companies:", self.df[self.id_col].nunique())
 
 
-        meta_parameters = [self.id_col, self.date_col, 'PRC', 'PRC_ahead']
-
         # Tar med korrekt data när vi bygger matrisen
-        all_parameters = self.parameters.copy()
-        for m in meta_parameters:
-            all_parameters.append(m)
-        all_parameters.append('Excess_return')
-        all_parameters.append('Return_ahead')
-        all_parameters.append('Mean_return_ahead')
-
+        
         X = []
         meta = [] # Metadata som sparas för varje rad i X och y, kan användas för att analysera resultaten senare
 
@@ -148,6 +157,8 @@ class FactorInvestingModel():
         y_return = []
         y_price = []
         y_price_ahead = []
+
+        failures = {p: 0 for p in self.parameters}
 
         for row in df_filtered.itertuples(index=False):
 
@@ -172,21 +183,29 @@ class FactorInvestingModel():
                     y_return.append(y_r)
                     y_price.append(y_p)
                     y_price_ahead.append(y_pa)
-
+            else:
+                for i, p in enumerate(failures.keys()):
+                    if isinstance(X_list[i], str):
+                        failures[p] +=1
 
 
         if test==True:    
             self.test_X = np.asarray(X, dtype=float)
-            self.test_y = np.asarray(y_return, dtype=float)
+            self.test_y = np.asarray(y_excess, dtype=float) # Korrekt förutsägelse är excess
             self.test_return = np.asarray(y_return, dtype=float)
             self.test_meta = meta
         else:
             self.float_X = np.asarray(X, dtype=float)
-            self.float_y = np.asarray(y_excess, dtype=float)
-            self.float_growth = np.asarray(y_return, dtype=float)
+            self.float_y = np.asarray(y_excess, dtype=float) # Tränar på excess
+            self.float_return = np.asarray(y_return, dtype=float)
             self.float_meta = meta
             self.data_points = self.float_X.shape[0]
             self.trained_months = num_months
+
+            print(f'Usable datapoints: {round((self.float_X.shape[0]/len(df_filtered))*100, 0)}%')
+            for p, val in failures.items():
+                if val/len(df_filtered) > 0.05:
+                    print(f'Failures in {p}: {round(val/len(df_filtered)*100, 0)}%')
             print(f'X shape: {self.float_X.shape}')
             print(f'y shape: {self.float_y.shape}')
 
@@ -341,20 +360,13 @@ class FactorInvestingModel():
 
         self.buildFloatMatrice(test=True)
 
-        
         y_true_excess = self.test_y # Return utöver index (vad modellen tränas på)
         y_true_return = self.test_return
-
         X = self.test_X
 
-        if self.bayesian:
-            y_pred_excess, y_std = self.model.predict(X, return_std=True)
-        else:
-            y_pred_excess = self.model.predict(X)
+        y_pred_excess = self.model.predict(X)
 
-        y_pred_return = [e+self.test_meta[i]['Mean_return_ahead'] for i,e in enumerate(y_pred_excess)] #pred return (utöver index) ihop med den faktiska indexutvecklingen
-
-        return y_pred_return, y_true_return
+        return y_pred_excess, y_true_excess
 
 
 

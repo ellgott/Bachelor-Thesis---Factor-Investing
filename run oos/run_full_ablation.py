@@ -1,13 +1,16 @@
 """
-Full ablation study — 6 model configurations with 9 factor groups
-and 19 raw factors (MARKNADSRISK added as 19th raw factor).
+Full ablation study — 6 model configurations.
 
-  1. Raw 19 factors (no interactions)
-  2. Raw 19 + interactions (19 × 9 = 171 interactions = 190 total)
-  3. Raw interactions ONLY (171 interactions, no base factors)
-  4. Grouped 9 factors (no interactions)
-  5. Grouped 9 + interactions (9 × 9 = 81 interactions = 90 total)
-  6. Grouped interactions ONLY (81 interactions, no base groups)
+RISK group now contains 4 risk measures: LEVERAGE, VOL12, MARKNADSRISK, FORETAGSRISK.
+This keeps the total number of groups at 8 (same regularization budget) while
+giving the RISK composite access to both firm-level and market-level risk info.
+
+  1. Raw 22 factors (no interactions)
+  2. Raw 22 + interactions (20 × 9 = 180 interactions = 200 total)
+  3. Raw interactions ONLY (180 interactions, no base factors)
+  4. Grouped 8 factors (no interactions)
+  5. Grouped 8 + interactions (8 × 9 = 72 interactions = 80 total)
+  6. Grouped interactions ONLY (72 interactions, no base groups)
 
 All: ElasticNet, 100 long / 100 short, dt=3, 50/50 split, alpha vs official FF.
 """
@@ -38,17 +41,16 @@ REBAL    = 3
 N_LONG   = 100
 N_SHORT  = 100
 
-# 19 raw factors: 18 previous + MARKNADSRISK (36-month rolling CAPM beta)
-RAW_19 = [
-    'BM', 'EP', 'CFP',                                              # VALUE
-    'MOM12_1', 'MOM6_1',                                             # MOMENTUM
-    'ROA', 'OP', 'GP', 'MARGIN',                                     # QUALITY
-    'LOG_MCAP',                                                      # SIZE
-    'ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC',        # GROWTH
-    'REV1',                                                          # REVERSAL
-    'TURNOVER',                                                      # LIQUIDITY
-    'LEVERAGE', 'VOL12',                                             # FIRM_RISK
-    'MARKNADSRISK',                                                  # SYSTEMATIC_RISK (NEW)
+# 22 raw factors
+RAW_FACTORS = [
+    'BM', 'EP', 'CFP',                                              # VALUE (3)
+    'MOM12_1', 'MOM6_1',                                             # MOMENTUM (2)
+    'ROA', 'ROE', 'OP', 'GP', 'MARGIN',                              # QUALITY (5)
+    'LOG_MCAP',                                                      # SIZE (1)
+    'ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC',        # GROWTH (4)
+    'REV1',                                                          # REVERSAL (1)
+    'TURNOVER',                                                      # LIQUIDITY (1)
+    'LEVERAGE', 'SOLIDITY', 'VOL12', 'MARKNADSRISK', 'FORETAGSRISK', # RISK (5)
 ]
 
 INTERACT_SIGNALS = ['VIX', 'VVIX', 'VVIX_VIX',
@@ -168,7 +170,7 @@ grouped_panel, grouped_cols = build_grouped_factors(grouped_panel)
 
 # Pre-build raw interactions (19 factors)
 raw_interact_panel = base_panel.copy()
-raw_factors_available = [f for f in RAW_19 if f in raw_interact_panel.columns]
+raw_factors_available = [f for f in RAW_FACTORS if f in raw_interact_panel.columns]
 raw_interact_panel, raw_interaction_cols = build_interactions(
     raw_interact_panel, raw_factors_available, INTERACT_SIGNALS)
 
@@ -185,22 +187,22 @@ print(f"Grouped interactions:  {len(grp_interaction_cols)}")
 all_results = []
 
 # ══════════════════════════════════════════════════════════
-# CONFIG 1: Raw 19 factors (no interactions)
+# CONFIG 1: Raw 22 factors (no interactions)
 # ══════════════════════════════════════════════════════════
 model = ExpandingOOSModel()
 model._panel = base_panel.copy()
 model.dt = DT
-result = run_config("1. Raw 19 factors", model, raw_factors_available)
+result = run_config("1. Raw 22 factors", model, raw_factors_available)
 all_results.append(result)
 
 # ══════════════════════════════════════════════════════════
-# CONFIG 2: Raw 19 + interactions
+# CONFIG 2: Raw 22 + interactions
 # ══════════════════════════════════════════════════════════
 model = ExpandingOOSModel()
 model._panel = raw_interact_panel.copy()
 model.dt = DT
 result = run_config(
-    "2. Raw 19 + interactions", model,
+    "2. Raw 22 + interactions", model,
     raw_factors_available + raw_interaction_cols,
 )
 all_results.append(result)
@@ -215,22 +217,22 @@ result = run_config("3. Raw interactions only", model, raw_interaction_cols)
 all_results.append(result)
 
 # ══════════════════════════════════════════════════════════
-# CONFIG 4: Grouped 9 factors
+# CONFIG 4: Grouped 8 factors
 # ══════════════════════════════════════════════════════════
 model = ExpandingOOSModel()
 model._panel = grouped_panel.copy()
 model.dt = DT
-result = run_config("4. Grouped 9 factors", model, grouped_cols)
+result = run_config("4. Grouped 8 factors", model, grouped_cols)
 all_results.append(result)
 
 # ══════════════════════════════════════════════════════════
-# CONFIG 5: Grouped 9 + interactions
+# CONFIG 5: Grouped 8 + interactions
 # ══════════════════════════════════════════════════════════
 model = ExpandingOOSModel()
 model._panel = grouped_interact_panel.copy()
 model.dt = DT
 result = run_config(
-    "5. Grouped 9 + interactions", model,
+    "5. Grouped 8 + interactions", model,
     grouped_cols + grp_interaction_cols,
 )
 all_results.append(result)
