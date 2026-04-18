@@ -23,8 +23,8 @@ class FactorInvestingModel():
 
         self.df = pd.read_parquet(file).copy() # Kopierar df för att inte ändra originalet
 
-        print("Loaded raw shape:", self.df.shape)
-        print(self.df.head())
+        #print("Loaded raw shape:", self.df.shape)
+        #print(self.df.head())
 
         # Viktig data
         self.id_col = "PERMNO"
@@ -38,9 +38,9 @@ class FactorInvestingModel():
         )
 
 
-        print("After datetime conversion:")
-        print(self.df[self.date_col].head())
-        print("NaT in date:", self.df[self.date_col].isna().sum())
+        #print("After datetime conversion:")
+        #print(self.df[self.date_col].head())
+        #print("NaT in date:", self.df[self.date_col].isna().sum())
 
         # Tar bort rader utan id eller datum
         self.df = self.df.dropna(subset=[self.id_col, self.date_col])
@@ -124,8 +124,6 @@ class FactorInvestingModel():
 
         """Bygger matriser med alla valda parametrar i det valda tidsspannet"""
 
-        self.df = self.df.sort_values([self.id_col, self.date_col])
-
         if test==False:
             (start_year, start_month), (end_year, end_month) = self.time_span
 
@@ -140,19 +138,17 @@ class FactorInvestingModel():
         df_filtered = self.df[(self.df[self.date_col] >= start_date) &(self.df[self.date_col] <= end_date)]
 
         if test == False:
-            print("Paramteters:")
-            n=1
-            for p in self.parameters:
-                print(f'{n}: {p}')
-                n+=1
+            #print("Parameters:")
+            #n=1
+            #for p in self.parameters:
+            #    print(f'{n}: {p}')
+            #    n+=1
             print("time_span:", self.time_span)
             print("Global min date:", self.df[self.date_col].min())
             print("Global max date:", self.df[self.date_col].max())
             print("Number of rows:", len(self.df))
             print("Number of companies:", self.df[self.id_col].nunique())
 
-
-        meta_parameters = [self.id_col, self.date_col, 'PRC', 'PRC_ahead']
 
         # Tar med korrekt data när vi bygger matrisen
         
@@ -358,12 +354,9 @@ class FactorInvestingModel():
 
         y_true_excess = self.test_y # Return utöver index (vad modellen tränas på)
         y_true_return = self.test_return
-
         X = self.test_X
 
         y_pred_excess = self.model.predict(X)
-
-        #y_pred_return = [e+self.test_meta[i]['Mean_return_ahead'] for i,e in enumerate(y_pred_excess)] #pred return (utöver index) ihop med den faktiska indexutvecklingen
 
         return y_pred_excess, y_true_excess
 
