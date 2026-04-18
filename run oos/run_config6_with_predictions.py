@@ -38,7 +38,8 @@ TICKER_TO_INSPECT = 'AAPL'
 
 INTERACT_SIGNALS = ['VIX', 'VVIX', 'VVIX_VIX',
                     'credit_spread', 'term_spread', 'inflation_yoy',
-                    'rate_change', 'ip_growth_yoy', 'unemployment_change']
+                    'rate_change', 'ip_growth_yoy', 'unemployment_change',
+                    'FG']
 
 
 def build_interactions(panel, base_factors, signals):
