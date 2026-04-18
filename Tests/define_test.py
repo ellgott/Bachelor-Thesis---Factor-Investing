@@ -7,7 +7,7 @@ from Tests.ValidationV1_sc import *
 import matplotlib.pyplot as plt
 
 
-def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers=None):
+def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name, layers=None):
 
     mlflow.set_tracking_uri("sqlite:///mlflow.db")
 
@@ -44,7 +44,7 @@ def runModelTesting(Model, parameters, reg, train_span, dt, test_span, experimen
                   'Months predicted ahead': dt,
                   'Regression type': reg_name,
                   'Test dates': test_span,
-                  'Training parameters': parametrar,
+                  'Training parameters': parameter_name,
                   'Datapoints used in training': Model.data_points,
                   'Hidden layers': layers
     }
