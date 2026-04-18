@@ -23,8 +23,8 @@ class FactorInvestingModel():
 
         self.df = pd.read_parquet(file).copy() # Kopierar df för att inte ändra originalet
 
-        #print("Loaded raw shape:", self.df.shape)
-        #print(self.df.head())
+        print("Loaded raw shape:", self.df.shape)
+        print(self.df.head())
 
         # Viktig data
         self.id_col = "PERMNO"
@@ -70,7 +70,11 @@ class FactorInvestingModel():
         self.df['PRC_ahead'] = self.df.groupby(self.id_col)['PRC'].shift(-self.dt) # Denna rad intressant
 
         # beräkna avkastning
-        self.df['Return_ahead'] = self.df['PRC_ahead'] / self.df['PRC'] - 1
+        self.df["Return_ahead"] = (
+            self.df
+            .groupby(self.id_col)["ret_monthly"]
+            .transform(lambda x: (1 + x.shift(-1)).rolling(dt).apply(np.prod, raw=True) - 1)
+        )
 
         # ta bort rader där vi saknar framtida värde
         self.df = self.df.dropna(subset=['Return_ahead'])
@@ -80,7 +84,6 @@ class FactorInvestingModel():
 
         self.df['Excess_return'] = self.df['Return_ahead'] - self.df['Mean_return_ahead']
 
-        #print(self.df[['PRC', 'PRC_ahead', 'Return_ahead', 'Mean_return_ahead', 'Excess_return', self.date_col]].head(20))
     
     def _convertToFloat(self,d):
         try:
@@ -138,15 +141,10 @@ class FactorInvestingModel():
         df_filtered = self.df[(self.df[self.date_col] >= start_date) &(self.df[self.date_col] <= end_date)]
 
         if test == False:
-            #print("Parameters:")
-            #n=1
-            #for p in self.parameters:
-            #    print(f'{n}: {p}')
-            #    n+=1
             print("time_span:", self.time_span)
-            print("Global min date:", self.df[self.date_col].min())
-            print("Global max date:", self.df[self.date_col].max())
-            print("Number of rows:", len(self.df))
+            print("Local min date:", df_filtered[self.date_col].min())
+            print("Local max date:", df_filtered[self.date_col].max())
+            print("Number of rows:", len(df_filtered))
             print("Number of companies:", self.df[self.id_col].nunique())
 
 
@@ -159,6 +157,8 @@ class FactorInvestingModel():
         y_return = []
         y_price = []
         y_price_ahead = []
+
+        failures = {p: 0 for p in self.parameters}
 
         for row in df_filtered.itertuples(index=False):
 
@@ -183,7 +183,10 @@ class FactorInvestingModel():
                     y_return.append(y_r)
                     y_price.append(y_p)
                     y_price_ahead.append(y_pa)
-
+            else:
+                for i, p in enumerate(failures.keys()):
+                    if isinstance(X_list[i], str):
+                        failures[p] +=1
 
 
         if test==True:    
@@ -198,6 +201,11 @@ class FactorInvestingModel():
             self.float_meta = meta
             self.data_points = self.float_X.shape[0]
             self.trained_months = num_months
+
+            print(f'Usable datapoints: {round((self.float_X.shape[0]/len(df_filtered))*100, 0)}%')
+            for p, val in failures.items():
+                if val/len(df_filtered) > 0.05:
+                    print(f'Failures in {p}: {round(val/len(df_filtered)*100, 0)}%')
             print(f'X shape: {self.float_X.shape}')
             print(f'y shape: {self.float_y.shape}')
 
