@@ -52,7 +52,7 @@ EXPERIMENT_NAME = 'Rolling Window Robustness (296 tests)'
 # ── Fixed settings ──
 REBAL   = 3
 N_LONG  = 100
-N_SHORT = 100
+N_SHORT = 0
 REG     = 'elasticnet'
 
 DT_LIST = [1, 3, 6, 12]
