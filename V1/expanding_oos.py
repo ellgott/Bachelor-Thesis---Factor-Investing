@@ -67,11 +67,21 @@ def _fit_elasticnet(X, y):
             {'alpha': m.alpha_, 'l1_ratio': m.l1_ratio_,
              'n_nonzero': int(np.sum(m.coef_ != 0))})
 
+def _fit_bayesianridge(X, y):
+    from sklearn.linear_model import BayesianRidge
+    m = BayesianRidge(compute_score=True, fit_intercept=True,
+                      max_iter=500, tol=1e-6)
+    m.fit(X, y)
+    return (np.concatenate([[m.intercept_], m.coef_]),
+            {'alpha': float(m.alpha_), 'lambda': float(m.lambda_),
+             'n_nonzero': int(np.sum(np.abs(m.coef_) > 1e-8))})
+
 REGRESSORS = {
     'ols': _fit_ols,
     'ridge': _fit_ridge,
     'lasso': _fit_lasso,
     'elasticnet': _fit_elasticnet,
+    'bayesianridge': _fit_bayesianridge,
 }
 
 
@@ -925,7 +935,10 @@ class ExpandingOOSModel(FactorInvestingModel):
             ax.legend(fontsize=8, ncol=2)
             ax.grid(alpha=0.3)
             fig.tight_layout()
-            plt.show()
+            try:
+                plt.show(block=False)
+            except Exception:
+                pass
 
             # Plot: importance bar chart
             fig, ax = plt.subplots(figsize=(12, max(5, len(ranking.head(top_n)) * 0.3)))
@@ -941,7 +954,10 @@ class ExpandingOOSModel(FactorInvestingModel):
             ax.set_title(f'{reg} — Feature importance (green = >50% survival)')
             ax.grid(alpha=0.3, axis='x')
             fig.tight_layout()
-            plt.show()
+            try:
+                plt.show(block=False)
+            except Exception:
+                pass
 
         return ranking
 
@@ -1023,7 +1039,10 @@ class ExpandingOOSModel(FactorInvestingModel):
             ax.grid(alpha=0.3, axis='x')
 
         fig.tight_layout()
-        plt.show()
+        try:
+            plt.show(block=False)
+        except Exception:
+            pass
         return ic_df
 
     # ───────────────────────────────────────────────────────────
@@ -1163,7 +1182,10 @@ class ExpandingOOSModel(FactorInvestingModel):
             ax.grid(alpha=0.3)
 
         fig.tight_layout()
-        plt.show()
+        try:
+            plt.show(block=False)
+        except Exception:
+            pass
 
     def plot_monthly_ic(self):
         """Plot monthly IC as a bar chart (green = positive, red = negative)."""
@@ -1190,7 +1212,10 @@ class ExpandingOOSModel(FactorInvestingModel):
             ax.grid(alpha=0.3)
 
         fig.tight_layout()
-        plt.show()
+        try:
+            plt.show(block=False)
+        except Exception:
+            pass
 
     def plot_diagnostics(self):
         """Plot training diagnostics: alpha, l1_ratio, non-zero coefficients."""
@@ -1229,7 +1254,10 @@ class ExpandingOOSModel(FactorInvestingModel):
         axes[i].grid(alpha=0.3)
 
         fig.tight_layout()
-        plt.show()
+        try:
+            plt.show(block=False)
+        except Exception:
+            pass
 
     # ───────────────────────────────────────────────────────────
     # PIPELINE RUNNER
