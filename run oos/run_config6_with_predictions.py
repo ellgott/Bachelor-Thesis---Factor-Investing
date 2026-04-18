@@ -25,13 +25,13 @@ FG      = "Data/fear-greed-index.csv"
 SP500   = "Data/sp500_prices_2004_2024.csv"
 FF_PATH = "Data/ff_factors_official_2004_2024.csv"
 
-DT       = 3
+DT       = 1
 REG      = 'elasticnet'
 VAL_M    = 0
 LIVE_M   = 126
 REBAL    = 3
-N_LONG   = 100
-N_SHORT  = 100
+N_LONG   = 50
+N_SHORT  = 50
 
 # Which ticker to show predicted vs actual for
 TICKER_TO_INSPECT = 'AAPL'
