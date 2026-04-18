@@ -9,9 +9,9 @@ from V3.class_V3 import FactorInvestingModel
 from define_test import runModelTesting
 
 
-experiment_name = 'Final Tests (long span)'
+experiment_name = 'Neural Networks'
 
-#parameters = Parametrar.all()
+# parameters = Parametrar.all()
 parameter_list = [Parametrar.all(), [Parametrar.EP, Parametrar.LOG_MCAP, Parametrar.CFP, Parametrar.MOM6_1, Parametrar.MOM12_1,
                Parametrar.VOL12, Parametrar.REV1, Parametrar.GP, Parametrar.SOLIDITY, Parametrar.ROA,
                Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP]] 
@@ -39,8 +39,9 @@ test_spans = [['2015-02', '2019-02'], ['2022-02', '2025-12']]
 dt_list = [3,6,9,12]
 
 layers_list = [(32,65), (32,)]# Välj lager om kör Neural Networks, annars layers = None
+# layers_list = None
 
-reg = regressionType.NeuralNetwork
+reg = regressionType.NeuralNetwork # Välj regressionsmetod
 
 # Bygg matriser
 Model = FactorInvestingModel()
@@ -48,11 +49,17 @@ Model = FactorInvestingModel()
 for test_span, train_span in zip(test_spans, train_spans):
     for dt in dt_list:
         for parameters in parameter_list:
-
+            
             Model.chooseParameters(parameters, train_span, dt)
             Model.buildFloatMatrice()
 
-            for layers in layers_list:
+            # For icke-neurala modeller ska vi köra en gång med layers=None.
+            if reg == regressionType.NeuralNetwork:
+                run_layers = layers_list if layers_list is not None else [None]
+            else:
+                run_layers = [None]
+
+            for layers in run_layers:
                 try:
                     runModelTesting(Model, parameters, reg, train_span, dt, test_span, experiment_name, layers)
                 except Exception:
