@@ -27,7 +27,7 @@ dtype_map.update({c: "string" for c in string_cols})
 # Läs CSV
 df = pd.read_csv(
     input_file,
-    usecols=cols,
+    usecols=cols+['SHROUT'],
     dtype=dtype_map,
     parse_dates=["date"]
 )

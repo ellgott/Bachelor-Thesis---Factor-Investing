@@ -475,22 +475,42 @@ def run_alpha_test(model, period='live', use_ls=True, rf_annual=0.0, ff_path=Non
         return None
 
     port_aligned = port_excess.loc[common].values
-    ff_aligned = ff.loc[common]
+    ff_aligned = ff.loc[common].copy()
 
     # Define model specifications
+    # FF3 and Carhart use SMB_FF3/HML_FF3 (from the 3-factor sort)
+    # FF5 and FF5+MOM use SMB_FF5/HML_FF5 (from the 5-factor sort)
+    # If the file has separate columns, use them; otherwise fall back to SMB/HML
+    has_separate = 'SMB_FF3' in ff_aligned.columns and 'SMB_FF5' in ff_aligned.columns
+
     models = {}
 
-    if all(c in ff_aligned.columns for c in ['MKT', 'SMB', 'HML']):
-        models['FF3'] = ['MKT', 'SMB', 'HML']
+    if has_separate:
+        # Proper separate factors per specification
+        if all(c in ff_aligned.columns for c in ['MKT', 'SMB_FF3', 'HML_FF3']):
+            models['FF3'] = ['MKT', 'SMB_FF3', 'HML_FF3']
 
-    if all(c in ff_aligned.columns for c in ['MKT', 'SMB', 'HML', 'WML']):
-        models['Carhart'] = ['MKT', 'SMB', 'HML', 'WML']
+        if all(c in ff_aligned.columns for c in ['MKT', 'SMB_FF3', 'HML_FF3', 'WML']):
+            models['Carhart'] = ['MKT', 'SMB_FF3', 'HML_FF3', 'WML']
 
-    if all(c in ff_aligned.columns for c in ['MKT', 'SMB', 'HML', 'RMW', 'CMA']):
-        models['FF5'] = ['MKT', 'SMB', 'HML', 'RMW', 'CMA']
+        if all(c in ff_aligned.columns for c in ['MKT', 'SMB_FF5', 'HML_FF5', 'RMW', 'CMA']):
+            models['FF5'] = ['MKT', 'SMB_FF5', 'HML_FF5', 'RMW', 'CMA']
 
-    if all(c in ff_aligned.columns for c in ['MKT', 'SMB', 'HML', 'WML', 'RMW', 'CMA']):
-        models['FF5_MOM'] = ['MKT', 'SMB', 'HML', 'WML', 'RMW', 'CMA']
+        if all(c in ff_aligned.columns for c in ['MKT', 'SMB_FF5', 'HML_FF5', 'WML', 'RMW', 'CMA']):
+            models['FF5_MOM'] = ['MKT', 'SMB_FF5', 'HML_FF5', 'WML', 'RMW', 'CMA']
+    else:
+        # Legacy: single SMB/HML for all specs
+        if all(c in ff_aligned.columns for c in ['MKT', 'SMB', 'HML']):
+            models['FF3'] = ['MKT', 'SMB', 'HML']
+
+        if all(c in ff_aligned.columns for c in ['MKT', 'SMB', 'HML', 'WML']):
+            models['Carhart'] = ['MKT', 'SMB', 'HML', 'WML']
+
+        if all(c in ff_aligned.columns for c in ['MKT', 'SMB', 'HML', 'RMW', 'CMA']):
+            models['FF5'] = ['MKT', 'SMB', 'HML', 'RMW', 'CMA']
+
+        if all(c in ff_aligned.columns for c in ['MKT', 'SMB', 'HML', 'WML', 'RMW', 'CMA']):
+            models['FF5_MOM'] = ['MKT', 'SMB', 'HML', 'WML', 'RMW', 'CMA']
 
     if not models:
         print("Could not construct any factor models. Check data.")
@@ -551,8 +571,10 @@ def run_alpha_test(model, period='live', use_ls=True, rf_annual=0.0, ff_path=Non
             'rf_annual': rf_annual,
         }
         for i, fname in enumerate(factor_names):
-            result[f'beta_{fname}'] = beta[i + 1]
-            result[f'tstat_{fname}'] = t_stats[i + 1]
+            # Clean display name (SMB_FF3 → SMB, HML_FF5 → HML)
+            display_name = fname.replace('_FF3', '').replace('_FF5', '')
+            result[f'beta_{display_name}'] = beta[i + 1]
+            result[f'tstat_{display_name}'] = t_stats[i + 1]
 
         results[model_name] = result
 
@@ -565,8 +587,9 @@ def run_alpha_test(model, period='live', use_ls=True, rf_annual=0.0, ff_path=Non
         print(f"  {'Factor':<8s} {'Beta':>8s} {'t-stat':>8s}")
         print(f"  {'─'*28}")
         for i, fname in enumerate(factor_names):
+            display_name = fname.replace('_FF3', '').replace('_FF5', '')
             s = '***' if abs(t_stats[i+1]) > 2.58 else '**' if abs(t_stats[i+1]) > 1.96 else ''
-            print(f"  {fname:<8s} {beta[i+1]:>+8.4f} {t_stats[i+1]:>+8.2f} {s}")
+            print(f"  {display_name:<8s} {beta[i+1]:>+8.4f} {t_stats[i+1]:>+8.2f} {s}")
 
     # Summary table
     print(f"\n{'='*70}")
