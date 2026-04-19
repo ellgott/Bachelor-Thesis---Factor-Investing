@@ -5,12 +5,28 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# Z-standardisera kontinuerliga features
-features_to_zscore = [
-        "BM", "LOG_MCAP", "ROA", "ROE", "OP", "GP",
-        "ASSET_GROWTH", "SALES_GROWTH_YOY", "SOLIDITY", "LEVERAGE",
-        "MOM12_1", "MOM6_1", "REV1", "VOL12", "TURNOVER", "EP", "CFP"]
+def factor_coverage(df, columns):
+        total_rows = len(df)
+        rows = []
 
+        for col in columns:
+            obs = int(df[col].notna().sum())
+            coverage = (obs / total_rows * 100) if total_rows else 0.0
+            rows.append({"Factor": col, "Obs": obs, "Coverage": f"{coverage:.1f}%"})
+
+        return pd.DataFrame(rows)
+
+
+# Z-standardisera parametrar för aktier/företagsfaktorer
+features_to_zscore = [
+    "BM", "EP", "CFP",
+    "MOM12_1", "MOM6_1",
+    "ROA", "ROE", "OP", "GP","MARGIN",
+    "LOG_MCAP",
+    "ASSET_GROWTH", "SALES_GROWTH_YOY", "GROWTH", "CAPALLOC",
+    "REV1",
+    "TURNOVER",
+    "LEVERAGE", "SOLIDITY", "VOL12", "MARKNADSRISK", "FORETAGSRISK"]
 
 def z_standardized_vb(merged_df_with_variables, features=features_to_zscore):
         # Skapa en kopia av merged_df_with_variables för att undvika att ändra originalet
@@ -18,14 +34,13 @@ def z_standardized_vb(merged_df_with_variables, features=features_to_zscore):
 
         # Standardisera tvärsnitt per månad: z = (x - mean) / std.
         for f in features:
-                z_col = f"z_{f}"
+            z_col = f"z_{f}"
 
-                mu = merged_df_z.groupby("date")[f].transform("mean")
-                sigma = merged_df_z.groupby("date")[f].transform("std").replace(0, np.nan)
-                merged_df_z[z_col] = (merged_df_z[f] - mu) / sigma 
+            mu = merged_df_z.groupby("date")[f].transform("mean")
+            sigma = merged_df_z.groupby("date")[f].transform("std").replace(0, np.nan)
+            merged_df_z[z_col] = (merged_df_z[f] - mu) / sigma 
 
         return merged_df_z
-
 
 if __name__ == "__main__":
         project_root = Path.cwd().resolve()
@@ -41,58 +56,88 @@ if __name__ == "__main__":
         # Läs in data, z-standardisera och spara den nya filen
         df = pd.read_parquet(input_path)
         df_z = z_standardized_vb(df)
+
+        # Kontrollera coverage för de z-standardiserade variablerna
+        # z_columns = [f"z_{f}" for f in features_to_zscore]
+        # print(factor_coverage(df_z, z_columns).to_string(index=False))
+
+        # Droppa originalfaktorerna efter att z-kolumnerna har skapats
+        cols_to_drop = [c for c in features_to_zscore if c in df_z.columns]
+        df_z = df_z.drop(columns=cols_to_drop)
+
+        # Spara den nya filen med de z-standardiserade variablerna
         df_z.to_parquet(output_path, index=False)
 
-        # Jämför coverage före (input) och efter (sparad z-fil)
-        df_after = pd.read_parquet(output_path)
+        # print(df_z.head())
+        # print(df_z.shape)
+        # print(df_z.columns)
 
-        all_factors_list = [
-            # Aktie/företagsfaktorer
-            "BM", "LOG_MCAP", "ROA", "ROE", "OP", "GP",
-            "ASSET_GROWTH", "SALES_GROWTH_YOY", "SOLIDITY", "LEVERAGE",
-            "MOM12_1", "MOM6_1", "REV1", "VOL12", "TURNOVER", "EP", "CFP",
-
-            # Makrofaktorer (rå)
-            "inflation_yoy", "rate_change", "term_spread",
-            "credit_spread", "ip_growth_yoy", "unemployment_change",
-        ]
-
-        coverage_before = pd.DataFrame({
-            "Factor": all_factors_list,
-            "Obs_before": [df[f].notna().sum() if f in df.columns else 0 for f in all_factors_list],
-            "Coverage_before": [
-                f"{df[f].notna().mean()*100:.1f}%" if f in df.columns else "0.0%"
-                for f in all_factors_list
-            ],
-        })
-
-        coverage_after = pd.DataFrame({
-            "Factor": all_factors_list,
-            "Obs_after": [
-                df_after[f"z_{f}"].notna().sum() if f"z_{f}" in df_after.columns else 0
-                for f in all_factors_list
-            ],
-            "Coverage_after": [
-                f"{df_after[f'z_{f}'].notna().mean()*100:.1f}%"
-                if f"z_{f}" in df_after.columns else "0.0%"
-                for f in all_factors_list
-            ],
-        })
-
-        coverage_compare = coverage_before.merge(coverage_after, on="Factor", how="left")
-        print(coverage_compare.to_string(index=False))
-
-#         print(df.shape)
-#         print(df_z.head())
-#         print(df_z.shape)
-        print(df_z.columns)
-
-# df3 = pd.read_parquet("Data/Dataframes/merged_df_with_z_vb.parquet")
-# rows_3 = df3.loc[df3["PERMNO"].astype(str).str.strip() == "10104", ["date", "BM"]]
-# print(rows_3.to_string(index=False))
 
 # df4 = pd.read_parquet("Data/Dataframes/merged_df_with_z_vb.parquet")
-# rows_4 = df4.loc[df4["PERMNO"].astype(str).str.strip() == "10104", ["date", "z_BM"]]
+# rows_4 = df4.loc[df4["PERMNO"].astype(str).str.strip() == "10104", ["date", "z_VOL12"]]
 # print(rows_4.to_string(index=False))
+
+
+
+# Z-STANDARDISERA MAKRODATA och VIX/VVIX
+def z_standardize_time_vb(df, columns, prefix="z_", min_periods=2):
+    "skapa en z-standardiserad funktion som kan ta makrodata, vix, vvix"
+    for col in columns:
+        # Beräkna rullande medelvärde och standardavvikelse över tid
+        # minst 2 observationer krävs för att beräkna mean
+        # shift(1) flyttar resultaten en rad nedåt (ingen look ahead)
+
+        mean = df[col].expanding(min_periods=min_periods).mean().shift(1)
+        std = df[col].expanding(min_periods=min_periods).std(ddof=1).shift(1)
+
+        z = (df[col] - mean) / std
+        z = z.replace([np.inf, -np.inf], np.nan)
+        z[std == 0] = np.nan
+
+        df[prefix + col] = z
+
+    return df
+
+# Läs fil
+df1= pd.read_parquet("Data/Dataframes/merged_df_with_z_vb.parquet")
+
+# Kolumner att standardisera
+params = [
+    "inflation_yoy",
+    "rate_change",
+    "term_spread",
+    "credit_spread",
+    "ip_growth_yoy",
+    "unemployment_change",
+    "VIX",
+    "VVIX",
+]
+
+# Z-standardisering över tid
+z_cols = [c for c in params if c in df1.columns]
+df1 = z_standardize_time_vb(df1, z_cols, prefix="z_")
+
+# Ta bort originalkolumnerna så att endast z-variablerna finns kvar i output
+df1 = df1.drop(columns=z_cols)
+
+# Spara 
+df1.to_parquet("Data/Dataframes/merged_df_with_z_vb.parquet", index=False)
+
+#nabb kontroll
+print(df1.head(20))
+print(df1.shape)
+print(df1.columns)
+print(df1[["date", "z_inflation_yoy"]].head(20))
+
+# statistisk kontroll 
+df = pd.read_parquet("Data/Dataframes/merged_df_with_z_vb.parquet")
+print("Factor coverage:")
+print(factor_coverage(df, ["z_" + c for c in z_cols]).to_string(index=False))
+
+
+
+
+
+
 
 

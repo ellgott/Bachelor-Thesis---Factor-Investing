@@ -16,14 +16,20 @@ def mergeWithVariables(merged_df):
     '''Skapar nya variabler med hjälp av mergeade dictionaries och makrodata'''
 
     # hämta makrodata
-    macro = pd.read_csv(DATA_DIR / "macro_features_z.csv", parse_dates=["observation_date"])
+    macro = pd.read_csv(DATA_DIR / "macro_features.csv", parse_dates=["observation_date"])
     macro['year_month'] = macro['observation_date'].dt.to_period('M')
 
     # marknadsreturn = tvärsnittsgenomsnitt av RET per månad.
+    date_series = merged_df["date"]
+    if isinstance(date_series.dtype, pd.PeriodDtype):
+        year_month_series = date_series
+    else:
+        year_month_series = pd.to_datetime(date_series, errors="coerce").dt.to_period("M")
+
     market_ret_by_month = (
         pd.DataFrame(
             {
-                "year_month": pd.to_datetime(merged_df["date"], errors="coerce").dt.to_period("M"),
+                "year_month": year_month_series,
                 "ret": pd.to_numeric(merged_df["RET"], errors="coerce"),
             }
         )
@@ -59,6 +65,8 @@ def mergeWithVariables(merged_df):
         group_idx = group.index
         data = {col: group[col].tolist() for col in group.columns}
         n = len(data['date'])
+
+
         # Arrays för features
         BM = np.full(n, np.nan)
         LOG_MCAP = np.full(n, np.nan)
@@ -92,12 +100,6 @@ def mergeWithVariables(merged_df):
         credit_spread = np.full(n, np.nan)
         ip_growth_yoy = np.full(n, np.nan)
         unemployment_change = np.full(n, np.nan)
-        z_inflation_yoy = np.full(n, np.nan)
-        z_rate_change = np.full(n, np.nan)
-        z_term_spread = np.full(n, np.nan)
-        z_credit_spread = np.full(n, np.nan)
-        z_ip_growth_yoy = np.full(n, np.nan)
-        z_unemployment_change = np.full(n, np.nan)
 
 
         #Hjälpvariabler: pris och volym
@@ -107,9 +109,11 @@ def mergeWithVariables(merged_df):
 
         #Företagsvariabler.   #Bm=seqq/mkvaltq.  Market cap=mkvaltq
         try:
-            seq = np.array([safe_float(v) for v in pad_list(data.get('seqq'), n)])
-            market_cap = np.array([safe_float(v) for v in pad_list(data.get('mkvaltq'), n)])
-            BM = seq / market_cap
+            seqq = np.array([safe_float(v) for v in pad_list(data.get('seqq'), n)])
+            shares = np.array([safe_float(v) for v in pad_list(data.get('SHROUT'), n)])
+            market_cap = np.abs(prices) * shares
+            
+            BM = seqq / market_cap
             LOG_MCAP = np.where(market_cap > 0, np.log(np.where(market_cap > 0, market_cap, np.nan)), np.nan)
         except Exception:
             BM = np.full(n, np.nan)
@@ -165,8 +169,9 @@ def mergeWithVariables(merged_df):
         try:
             oiadp_margin = np.array([safe_float(v) for v in pad_list(data.get('oiadpq'), n)])
             revt_margin = np.array([safe_float(r) for r in pad_list(data.get('revtq'), n)])
-            MARGIN = oiadp_margin / revt_margin
-            MARGIN[np.abs(revt_margin) < 1e-6] = np.nan
+            MARGIN = np.full(n, np.nan)
+            valid_margin = np.abs(revt_margin) >= 1e-6
+            np.divide(oiadp_margin, revt_margin, out=MARGIN, where=valid_margin)
         except Exception:
             MARGIN = np.full(n, np.nan)
         data['MARGIN'] = MARGIN.tolist()
@@ -224,6 +229,7 @@ def mergeWithVariables(merged_df):
             if not np.isnan(window).any():
                 MOM12_1[i] = np.prod(1 + window) - 1
         data['MOM12_1'] = MOM12_1.tolist()
+        
 
         # Momentum 6-1: kompounderad avkastning t-6 till t-2 (5 månader, exkluderar t-1)
         for i in range(6, n):
@@ -247,7 +253,7 @@ def mergeWithVariables(merged_df):
         data['VOL12'] = VOL12.tolist()
 
 
-        # Turnover = handlad volym / antal utestående aktier (obs! ej samma som Tom)
+        # Turnover = handlad volym / antal utestående aktier (!)
         try:
             shares= np.array([safe_float(s) for s in pad_list(data.get('SHROUT'), n)])
             TURNOVER = np.full(n, np.nan)
@@ -260,16 +266,16 @@ def mergeWithVariables(merged_df):
 
         # CAPALLOC = YoY-förändring i shares outstanding 
         try:
-            shares_outstanding = np.array([safe_float(s) for s in pad_list(data.get('SHROUT'), n)])
+            shares = np.array([safe_float(s) for s in pad_list(data.get('SHROUT'), n)])
             for i in range(12, n):
-                if not np.isnan(shares_outstanding[i]) and not np.isnan(shares_outstanding[i-12]) and abs(shares_outstanding[i-12]) > 1e-6:
-                    CAPALLOC[i] = (shares_outstanding[i] - shares_outstanding[i-12]) / shares_outstanding[i-12]
+                if not np.isnan(shares[i]) and not np.isnan(shares[i-12]) and abs(shares[i-12]) > 1e-6:
+                    CAPALLOC[i] = (shares[i] - shares[i-12]) / shares[i-12]
         except Exception:
             CAPALLOC = np.full(n, np.nan)
         data['CAPALLOC'] = CAPALLOC.tolist()
 
 
-        # Earnings yield = piq / mkvaltq
+        # Earnings yield = piq / market cap
         try:
             piq = np.array([safe_float(v) for v in pad_list(data.get('piq'), n)])
             EP = piq / market_cap
@@ -280,8 +286,8 @@ def mergeWithVariables(merged_df):
 
         # CFP: operating cash flow / market cap
         try:
-            if 'oancfq' in data:
-                cashflow_arr = np.array([safe_float(c) for c in pad_list(data.get('oancfq'), n)])
+            if 'oancfy' in data:
+                cashflow_arr = np.array([safe_float(c) for c in pad_list(data.get('oancfy'), n)])
                 CFP = cashflow_arr / market_cap
                 CFP[np.abs(market_cap) < 1e-6] = np.nan
             else:
@@ -290,10 +296,12 @@ def mergeWithVariables(merged_df):
             CFP = np.full(n, np.nan)
         data['CFP'] = CFP.tolist()
 
+        dates_ym = pd.Series(data['date']).map(
+            lambda x: x if isinstance(x, pd.Period) else pd.to_datetime(x).to_period('M')
+        )
 
-        # Makrovariabler
-        dates_ym = pd.Series(data['date']).map(lambda x: x if isinstance(x, pd.Period) else pd.to_datetime(x).to_period('M'))
 
+    
         # MARKNADSRISK och FORETAGSRISK från 36m rullande beta-regression mot marknadsretur
         mkt_ret = dates_ym.map(market_ret_by_month).to_numpy(dtype=float)
         for i in range(beta_window, n):
@@ -316,6 +324,8 @@ def mergeWithVariables(merged_df):
         data['MARKNADSRISK'] = MARKNADSRISK.tolist()
         data['FORETAGSRISK'] = FORETAGSRISK.tolist()
 
+
+        # Makrovariabler
         for i, d in enumerate(dates_ym):
             row = macro[macro['year_month'] == d]
             if not row.empty:
@@ -325,12 +335,6 @@ def mergeWithVariables(merged_df):
                 credit_spread[i] = row['credit_spread'].values[0]
                 ip_growth_yoy[i] = row['ip_growth_yoy'].values[0]
                 unemployment_change[i] = row['unemployment_change'].values[0]
-                z_inflation_yoy[i] = row['z_inflation_yoy'].values[0]
-                z_rate_change[i] = row['z_rate_change'].values[0]
-                z_term_spread[i] = row['z_term_spread'].values[0]
-                z_credit_spread[i] = row['z_credit_spread'].values[0]
-                z_ip_growth_yoy[i] = row['z_ip_growth_yoy'].values[0]
-                z_unemployment_change[i] = row['z_unemployment_change'].values[0]
 
 
         data['inflation_yoy'] = inflation_yoy.tolist()
@@ -339,12 +343,6 @@ def mergeWithVariables(merged_df):
         data['credit_spread'] = credit_spread.tolist()
         data['ip_growth_yoy'] = ip_growth_yoy.tolist()
         data['unemployment_change'] = unemployment_change.tolist()
-        data['z_inflation_yoy'] = z_inflation_yoy.tolist()
-        data['z_rate_change'] = z_rate_change.tolist()
-        data['z_term_spread'] = z_term_spread.tolist()
-        data['z_credit_spread'] = z_credit_spread.tolist()
-        data['z_ip_growth_yoy'] = z_ip_growth_yoy.tolist()
-        data['z_unemployment_change'] = z_unemployment_change.tolist()
         
 
 
@@ -361,8 +359,6 @@ def mergeWithVariables(merged_df):
             'MARKNADSRISK': MARKNADSRISK, 'FORETAGSRISK': FORETAGSRISK,
             'inflation_yoy': inflation_yoy, 'rate_change': rate_change, 'term_spread': term_spread,
             'credit_spread': credit_spread, 'ip_growth_yoy': ip_growth_yoy, 'unemployment_change': unemployment_change,
-            'z_inflation_yoy': z_inflation_yoy, 'z_rate_change': z_rate_change, 'z_term_spread': z_term_spread,
-            'z_credit_spread': z_credit_spread, 'z_ip_growth_yoy': z_ip_growth_yoy, 'z_unemployment_change': z_unemployment_change,
             'EXCHCD': np.array([safe_float(x) for x in pad_list(data.get('EXCHCD'), n)]),
             'SIC2': SIC2    
         }
@@ -375,8 +371,14 @@ def mergeWithVariables(merged_df):
 
 merged_df = mergeWithVariables(merged_df)
 
+# Lägg till VIX och VVIX från månadsdata
+vix_vvix = pd.read_csv(DATA_DIR / "vix_vvix_monthly.csv")
+vix_vvix["year_month"] = pd.PeriodIndex(vix_vvix["year_month"], freq="M")
+merged_df = merged_df.merge(vix_vvix, on="year_month", how="left")
+
+# Välj ut kolumner att behålla i den slutliga filen
 keep_columns = [
-    "PERMNO", "date", "year_month",
+    "PERMNO", "date",
     "BM", "EP", "CFP",
     "MOM12_1", "MOM6_1",
     "ROA", "ROE", "OP", "GP","MARGIN",
@@ -385,17 +387,47 @@ keep_columns = [
     "REV1",
     "TURNOVER",
     "LEVERAGE", "SOLIDITY", "VOL12", "MARKNADSRISK", "FORETAGSRISK",
-    "SIC2"
+    "SIC2",
+    "inflation_yoy", "rate_change", "term_spread", "credit_spread", "ip_growth_yoy", "unemployment_change",
+    "VIX", "VVIX"
 ]
 
 merged_df = merged_df[keep_columns]
+
+# Kontrollera coverage för viktiga faktorer
+coverage_params = [
+    "BM", "EP", "CFP",
+    "MOM12_1", "MOM6_1",
+    "ROA", "ROE", "OP", "GP","MARGIN",
+    "LOG_MCAP",
+    "ASSET_GROWTH", "SALES_GROWTH_YOY", "GROWTH", "CAPALLOC",
+    "REV1",
+    "TURNOVER",
+    "LEVERAGE", "SOLIDITY", "VOL12", "MARKNADSRISK", "FORETAGSRISK",
+    "inflation_yoy", "rate_change", "term_spread", "credit_spread", "ip_growth_yoy", "unemployment_change",
+    "VIX", "VVIX"
+]
+
+# Skriv ut coverage per parameter
+print("\nCoverage per parameter:")
+for param in coverage_params:
+    if param in merged_df.columns and len(merged_df) > 0:
+        n_obs = merged_df[param].notna().sum()
+        pct = 100 * n_obs / len(merged_df)
+    else:
+        n_obs = 0
+        pct = 0
+    print(f"{param:20s}: {n_obs:>8,} ({pct:.1f}%)")
+
+
+# Spara den nya filen med de nya variablerna
 merged_df.to_parquet(output_path, index=False)
 
 print(merged_df.head(20))
 print(merged_df.shape)
 print(merged_df.columns)
 
-df5 = pd.read_parquet("Data/Dataframes/merged_df_with_variables.parquet")
-rows_5 = df5.loc[df5["PERMNO"].astype(str).str.strip() == "10104", ["date", "MARKNADSRISK", "FORETAGSRISK"]]
-print(rows_5.to_string(index=False))      
+# df5 = pd.read_parquet("Data/Dataframes/merged_df_with_variables.parquet")
+# rows_5 = df5.loc[df5["PERMNO"].astype(str).str.strip() == "10104", ["date", "MARKNADSRISK", "FORETAGSRISK"]]
+# print(rows_5.to_string(index=False))      
 
