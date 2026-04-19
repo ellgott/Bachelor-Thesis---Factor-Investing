@@ -62,7 +62,7 @@ df = df[df["date"] == max_dates]
 print(df[:15])
 print(df.shape)
 # Spara som Parquet
-df.to_parquet(output_file, engine="pyarrow", compression="snappy")
+#df.to_parquet(output_file, engine="pyarrow", compression="snappy")
 
 print(output_file.exists()) 
 
