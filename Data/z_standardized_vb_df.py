@@ -123,16 +123,16 @@ df1 = df1.drop(columns=z_cols)
 # Spara 
 df1.to_parquet("Data/Dataframes/merged_df_with_z_vb.parquet", index=False)
 
-#nabb kontroll
-print(df1.head(20))
-print(df1.shape)
+# #snabb kontroll 
+# print(df1.head(20))
+# print(df1.shape)
 print(df1.columns)
-print(df1[["date", "z_inflation_yoy"]].head(20))
+# print(df1[["date", "z_inflation_yoy"]].head(20))
 
-# statistisk kontroll 
-df = pd.read_parquet("Data/Dataframes/merged_df_with_z_vb.parquet")
-print("Factor coverage:")
-print(factor_coverage(df, ["z_" + c for c in z_cols]).to_string(index=False))
+# # statistisk kontroll 
+# df = pd.read_parquet("Data/Dataframes/merged_df_with_z_vb.parquet")
+# print("Factor coverage:")
+# print(factor_coverage(df, ["z_" + c for c in z_cols]).to_string(index=False))
 
 
 

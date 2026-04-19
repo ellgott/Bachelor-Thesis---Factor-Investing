@@ -408,23 +408,22 @@ coverage_params = [
     "VIX", "VVIX"
 ]
 
-# Skriv ut coverage per parameter
-print("\nCoverage per parameter:")
-for param in coverage_params:
-    if param in merged_df.columns and len(merged_df) > 0:
-        n_obs = merged_df[param].notna().sum()
-        pct = 100 * n_obs / len(merged_df)
-    else:
-        n_obs = 0
-        pct = 0
-    print(f"{param:20s}: {n_obs:>8,} ({pct:.1f}%)")
+# # Skriv ut coverage per parameter
+# print("\nCoverage per parameter:")
+# for param in coverage_params:
+#     if param in merged_df.columns and len(merged_df) > 0:
+#         n_obs = merged_df[param].notna().sum()
+#         pct = 100 * n_obs / len(merged_df)
+#     else:
+#         n_obs = 0
+#         pct = 0
+#     print(f"{param:20s}: {n_obs:>8,} ({pct:.1f}%)")
 
 
 # Spara den nya filen med de nya variablerna
 merged_df.to_parquet(output_path, index=False)
-
-print(merged_df.head(20))
-print(merged_df.shape)
+# print(merged_df.head(20))
+# print(merged_df.shape)
 print(merged_df.columns)
 
 # df5 = pd.read_parquet("Data/Dataframes/merged_df_with_variables.parquet")

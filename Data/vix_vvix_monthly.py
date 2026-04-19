@@ -26,9 +26,9 @@ if __name__ == "__main__":
 	OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
 	monthly.to_csv(OUTPUT_PATH, index=False)
 	
-    #kontroll 
-	print(monthly.head(50))
-	print(monthly.shape)
-	print(monthly.columns)
-	print(f"Saved: {OUTPUT_PATH}")
+    # #kontroll 
+	# print(monthly.head(50))
+	# print(monthly.shape)
+	# print(monthly.columns)
+	# print(f"Saved: {OUTPUT_PATH}")
 	
