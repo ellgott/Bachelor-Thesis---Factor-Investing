@@ -25,8 +25,7 @@ Data: 2005-01 to 2024-12 (20 years, 240 months).
     Long-only:   top 100, top 50, top 25
     Long/short:  100/100, 50/50, 25/25
   = 23040 total versions
-
-All logged to MLflow. No plots. Start and walk away.
+  
 """
 import matplotlib
 matplotlib.use('Agg')
@@ -70,8 +69,6 @@ MIN_COVERAGE = 0.30
 
 DT_LIST  = [1, 3, 6, 9, 12]
 REG_LIST = ['ols', 'lasso', 'elasticnet', 'bayesianridge']
-N_LIST   = [100, 50, 25]  # Portfolio sizes to test
-
 RAW_FACTORS = [
     'BM', 'EP', 'CFP',
     'MOM12_1', 'MOM6_1',
@@ -287,9 +284,9 @@ CONFIGS = {
 
 # Portfolio variants: (n_long, n_short, use_ls, label)
 PORTFOLIO_VARIANTS = [
-    (100, 100, False, 'LO100'),
-    (50,  50,  False, 'LO50'),
-    (25,  25,  False, 'LO25'),
+    (100, 0,   False, 'LO100'),
+    (50,  0,   False, 'LO50'),
+    (25,  0,   False, 'LO25'),
     (100, 100, True,  'LS100'),
     (50,  50,  True,  'LS50'),
     (25,  25,  True,  'LS25'),
