@@ -58,8 +58,8 @@ if __name__ == "__main__":
         df_z = z_standardized_vb(df)
 
         # Kontrollera coverage för de z-standardiserade variablerna
-        # z_columns = [f"z_{f}" for f in features_to_zscore]
-        # print(factor_coverage(df_z, z_columns).to_string(index=False))
+        z_columns = [f"z_{f}" for f in features_to_zscore]
+        print(factor_coverage(df_z, z_columns).to_string(index=False))
 
         # Droppa originalfaktorerna efter att z-kolumnerna har skapats
         cols_to_drop = [c for c in features_to_zscore if c in df_z.columns]
@@ -68,27 +68,27 @@ if __name__ == "__main__":
         # Spara den nya filen med de z-standardiserade variablerna
         df_z.to_parquet(output_path, index=False)
 
-        # print(df_z.head())
+        # print(df_z.head(50))
         # print(df_z.shape)
         # print(df_z.columns)
 
 
 # df4 = pd.read_parquet("Data/Dataframes/merged_df_with_z_vb.parquet")
-# rows_4 = df4.loc[df4["PERMNO"].astype(str).str.strip() == "10104", ["date", "z_VOL12"]]
+# rows_4 = df4.loc[df4["PERMNO"].astype(str).str.strip() == "10104", ["date", "z_BM", "z_LOG_MCAP","unemployment_change"]]
 # print(rows_4.to_string(index=False))
 
 
 
 # Z-STANDARDISERA MAKRODATA och VIX/VVIX
-def z_standardize_time_vb(df, columns, prefix="z_", min_periods=2):
+def z_standardize_time_vb(df, columns, prefix="z_", min_periods=12):
     "skapa en z-standardiserad funktion som kan ta makrodata, vix, vvix"
     for col in columns:
         # Beräkna rullande medelvärde och standardavvikelse över tid
-        # minst 2 observationer krävs för att beräkna mean
+        # minst 12 observationer krävs för att beräkna z-värdet, annars blir det NaN
         # shift(1) flyttar resultaten en rad nedåt (ingen look ahead)
 
-        mean = df[col].expanding(min_periods=min_periods).mean().shift(1)
-        std = df[col].expanding(min_periods=min_periods).std(ddof=1).shift(1)
+        mean = df[col].rolling(window=min_periods).mean().shift(1)
+        std = df[col].rolling(window=min_periods).std(ddof=1).shift(1)
 
         z = (df[col] - mean) / std
         z = z.replace([np.inf, -np.inf], np.nan)
@@ -124,15 +124,15 @@ df1 = df1.drop(columns=z_cols)
 df1.to_parquet("Data/Dataframes/merged_df_with_z_vb.parquet", index=False)
 
 # #snabb kontroll 
-# print(df1.head(20))
+# print(df1.head(50))
 # print(df1.shape)
 print(df1.columns)
-# print(df1[["date", "z_inflation_yoy"]].head(20))
+
 
 # # statistisk kontroll 
-# df = pd.read_parquet("Data/Dataframes/merged_df_with_z_vb.parquet")
-# print("Factor coverage:")
-# print(factor_coverage(df, ["z_" + c for c in z_cols]).to_string(index=False))
+df = pd.read_parquet("Data/Dataframes/merged_df_with_z_vb.parquet")
+print("Factor coverage:")
+print(factor_coverage(df, ["z_" + c for c in z_cols]).to_string(index=False))
 
 
 
