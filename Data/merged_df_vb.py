@@ -38,7 +38,7 @@ def mergeWithVariables(merged_df):
         .mean()
     )
 
-    beta_window = 36
+    beta_window = 24
     
     new_features = {}
     
@@ -107,19 +107,26 @@ def mergeWithVariables(merged_df):
         volume = np.array([safe_float(v) for v in pad_list(data.get('VOL'), n)])
 
 
-        #Företagsvariabler.   #Bm=seqq/mkvaltq.  Market cap=mkvaltq
+        #Företagsvariabler.   #Bm=seqq/mkvaltq.  Market cap = pris * antal aktier
+
         try:
             seqq = np.array([safe_float(v) for v in pad_list(data.get('seqq'), n)])
             shares = np.array([safe_float(v) for v in pad_list(data.get('SHROUT'), n)])
             market_cap = np.abs(prices) * shares
-            
-            BM = seqq / market_cap
-            LOG_MCAP = np.where(market_cap > 0, np.log(np.where(market_cap > 0, market_cap, np.nan)), np.nan)
+
+            BM = np.full(n, np.nan)
+            valid_mcap = np.isfinite(market_cap) & (market_cap >= 1e-8)
+            np.divide(seqq, market_cap, out=BM, where=valid_mcap)
+            BM[BM < 0] = np.nan
+
+            LOG_MCAP = np.log(np.clip(market_cap, 1e-8, None))
         except Exception:
             BM = np.full(n, np.nan)
             LOG_MCAP = np.full(n, np.nan)
         data['BM'] = BM.tolist()
         data['LOG_MCAP'] = LOG_MCAP.tolist()
+
+        
 
 
         # ROA = oiadpq / atq  (operating income / total assets)
@@ -249,7 +256,7 @@ def mergeWithVariables(merged_df):
         for i in range(12, n):
             window = ret[i-12:i]
             if not np.isnan(window).any():
-                VOL12[i] = np.std(window)
+                VOL12[i] = np.std(window, ddof=1)
         data['VOL12'] = VOL12.tolist()
 
 
@@ -302,13 +309,13 @@ def mergeWithVariables(merged_df):
 
 
     
-        # MARKNADSRISK och FORETAGSRISK från 36m rullande beta-regression mot marknadsretur
+        # MARKNADSRISK och FORETAGSRISK från 24m rullande beta-regression
         mkt_ret = dates_ym.map(market_ret_by_month).to_numpy(dtype=float)
         for i in range(beta_window, n):
             y = ret[i-beta_window:i]
             x = mkt_ret[i-beta_window:i]
             mask = np.isfinite(y) & np.isfinite(x)
-            if mask.sum() < 20:
+            if mask.sum() < 18:
                 continue
             yc = y[mask]
             xc = x[mask]
@@ -394,23 +401,33 @@ keep_columns = [
 
 merged_df = merged_df[keep_columns]
 
-# Kontrollera coverage för viktiga faktorer
-coverage_params = [
+# Winsorisering
+winsorize_params = [
+    # Aktiefaktorer/Företagsfaktorer 
     "BM", "EP", "CFP",
     "MOM12_1", "MOM6_1",
-    "ROA", "ROE", "OP", "GP","MARGIN",
+    "ROA", "ROE", "OP", "GP", "MARGIN",
     "LOG_MCAP",
     "ASSET_GROWTH", "SALES_GROWTH_YOY", "GROWTH", "CAPALLOC",
-    "REV1",
-    "TURNOVER",
-    "LEVERAGE", "SOLIDITY", "VOL12", "MARKNADSRISK", "FORETAGSRISK",
+    "REV1", "TURNOVER", "LEVERAGE", "SOLIDITY", "VOL12",
+    "MARKNADSRISK", "FORETAGSRISK",
+    # Makrofaktorer
     "inflation_yoy", "rate_change", "term_spread", "credit_spread", "ip_growth_yoy", "unemployment_change",
+    # Volatilitetsindex
     "VIX", "VVIX"
 ]
 
-# # Skriv ut coverage per parameter
+for col in winsorize_params:
+    if col not in merged_df.columns:
+        continue
+    merged_df[col] = pd.to_numeric(merged_df[col], errors="coerce")
+    lower = merged_df.groupby("date")[col].transform(lambda x: x.quantile(0.01))
+    upper = merged_df.groupby("date")[col].transform(lambda x: x.quantile(0.99))
+    merged_df[col] = merged_df[col].clip(lower=lower, upper=upper)
+
+# Kontrollera coverage för viktiga faktorer
 # print("\nCoverage per parameter:")
-# for param in coverage_params:
+# for param in winsorize_params:
 #     if param in merged_df.columns and len(merged_df) > 0:
 #         n_obs = merged_df[param].notna().sum()
 #         pct = 100 * n_obs / len(merged_df)
@@ -422,11 +439,11 @@ coverage_params = [
 
 # Spara den nya filen med de nya variablerna
 merged_df.to_parquet(output_path, index=False)
-# print(merged_df.head(20))
+# print(merged_df.head(50))
 # print(merged_df.shape)
 print(merged_df.columns)
 
 # df5 = pd.read_parquet("Data/Dataframes/merged_df_with_variables.parquet")
-# rows_5 = df5.loc[df5["PERMNO"].astype(str).str.strip() == "10104", ["date", "MARKNADSRISK", "FORETAGSRISK"]]
+# rows_5 = df5.loc[df5["PERMNO"].astype(str).str.strip() == "10104", ["date", "BM", "LOG_MCAP"]]
 # print(rows_5.to_string(index=False))      
 
