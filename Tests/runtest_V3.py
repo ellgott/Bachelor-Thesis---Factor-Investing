@@ -46,7 +46,6 @@ dt_list = [1,3,6,9,12]
 
 # Iterera över testförutsättningarna
 
-
 for test_span, train_span in zip(test_short, train_short): # Long/medium/short span
     for dt in dt_list:
         for parameter_name, parameters in parameter_list.items():

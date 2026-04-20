@@ -11,7 +11,14 @@ from define_test import runModelTesting
 
 experiment_name = 'Neural Networks Tests 2'
 
-parameters = Parametrar.all()
+parameters = [ # Välj paramterar
+    Parametrar.MOM12_1.value,
+    Parametrar.VOL12.value,
+    Parametrar.ROA.value, 
+    Parametrar.EP.value,
+    Parametrar.BM.value,
+    Parametrar.MOM6_1.value
+]
                   
 reg = regressionType.OLS # Välj regressionsmetod
 
