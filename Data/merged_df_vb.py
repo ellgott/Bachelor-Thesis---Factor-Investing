@@ -385,7 +385,8 @@ merged_df = merged_df.merge(vix_vvix, on="year_month", how="left")
 
 # Välj ut kolumner att behålla i den slutliga filen
 keep_columns = [
-    "PERMNO", "date", "PRC",
+    "PERMNO", "date", "PRC", "ret_monthly",
+
     "BM", "EP", "CFP",
     "MOM12_1", "MOM6_1",
     "ROA", "ROE", "OP", "GP","MARGIN",
