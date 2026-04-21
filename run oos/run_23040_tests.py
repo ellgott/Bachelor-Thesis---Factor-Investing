@@ -65,10 +65,11 @@ EXPERIMENT_NAME = 'Final Robustness (23040 versions)'
 # ── Grid settings ──
 DATA_START = '2005-01-01'  # Exclude 2004 entirely
 REBAL      = 3
-MIN_COVERAGE = 0.30
+MIN_COVERAGE = 0.20
 
-DT_LIST  = [1, 3, 6, 9, 12]
-REG_LIST = ['ols', 'lasso', 'elasticnet', 'bayesianridge']
+DT_LIST  = [1, 3, 6]
+REG_LIST = ['ols', 'elasticnet', 'bayesianridge']
+N_LIST   = [100, 50, 25]  # Portfolio sizes to test
 RAW_FACTORS = [
     'BM', 'EP', 'CFP',
     'MOM12_1', 'MOM6_1',
@@ -126,8 +127,8 @@ def build_interactions_on_window(panel, base_factors, signals, train_end_date):
     return panel, interaction_cols
 
 
-def generate_windows(total_months=240, step_months=6, data_start='2005-01-01'):
-    """Generate rolling windows with 6-month step."""
+def generate_windows(total_months=240, step_months=12, data_start='2005-01-01'):
+    """Generate rolling windows with 1-year step and 60/40 train/live split."""
     windows = []
     start_ts = pd.Timestamp(data_start)
 
@@ -140,10 +141,9 @@ def generate_windows(total_months=240, step_months=6, data_start='2005-01-01'):
             w_start = start_ts + pd.DateOffset(months=offset_months)
             w_end = w_start + pd.DateOffset(months=span_months)
 
-            train_months = span_months // 2
+            train_months = int(round(span_months * 0.60))
             live_months = span_months - train_months
 
-            # Label with inclusive end
             end_label = w_end - pd.DateOffset(months=1)
             windows.append({
                 'window_years': span_years,
@@ -292,7 +292,7 @@ PORTFOLIO_VARIANTS = [
     (25,  25,  True,  'LS25'),
 ]
 
-windows = generate_windows(total_months=len(all_dates), step_months=6,
+windows = generate_windows(total_months=len(all_dates), step_months=12,
                            data_start=DATA_START)
 total_fits = len(windows) * len(CONFIGS) * len(REG_LIST) * len(DT_LIST)
 total_versions = total_fits * len(PORTFOLIO_VARIANTS)
