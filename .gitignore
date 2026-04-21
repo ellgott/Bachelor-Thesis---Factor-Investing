@@ -14,3 +14,5 @@ Data/variables_backup.py
 V3/mlflow.db
 Data/csvFiles/crsp_2.csv
 Tests/anteckningar.txt
+
+Data/kontroll.py 
