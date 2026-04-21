@@ -1,4 +1,5 @@
 import mlflow
+mlflow.set_tracking_uri("sqlite:///C:/Users/eliza/Desktop/Kandidatarbetet/Tests/mlflow.db")
 from pathlib import Path
 import pandas as pd
 import sys
@@ -9,7 +10,7 @@ from V3.class_V3 import FactorInvestingModel
 from define_test import runModelTesting
 
 
-experiment_name = 'Excess Return - short span - RET'
+experiment_name = 'Excess Return - long span - RET'
       
 parameter_list = {'All': Groups.all(), 'Z_parametrar': z_parametrar.all(), 
                   'Grupper': [Groups.financial_health, Groups.macro_growth, Groups.momentum, Groups.profitability],
@@ -46,7 +47,7 @@ dt_list = [1,3,6,9,12]
 
 # Iterera över testförutsättningarna
 
-for test_span, train_span in zip(test_short, train_short): # Long/medium/short span
+for test_span, train_span in zip(test_long, train_long): # Long/medium/short span
     for dt in dt_list:
         for parameter_name, parameters in parameter_list.items():
             for reg in reg_list:
