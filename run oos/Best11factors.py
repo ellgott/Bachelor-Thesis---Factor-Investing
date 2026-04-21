@@ -1,9 +1,4 @@
-from pathlib import Path
-import textwrap
 
-src = Path('/mnt/data/run_23040_tests_updated_noglobal.py').read_text()
-
-new_script = r'''
 """
 Systematic robustness — BEST 11 survival subset.
 
@@ -639,9 +634,3 @@ print(f"MLflow experiment: '{EXPERIMENT_NAME}'")
 print(f"Total time: {elapsed_total/3600:.1f} hours")
 print(f"Fits: {fit_num}")
 print(f"Versions: {len(all_results)}")
-'''
-
-out = Path('/mnt/data/run_best11_survival_configs.py')
-out.write_text(textwrap.dedent(new_script))
-print(f"Created {out}")
-print("This version keeps 4 configs, uses the best-11 survival subset, logs monthly return, annual return, and ElasticNet survival for all configs.")
