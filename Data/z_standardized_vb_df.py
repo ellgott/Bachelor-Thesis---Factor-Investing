@@ -61,9 +61,9 @@ if __name__ == "__main__":
         z_columns = [f"z_{f}" for f in features_to_zscore]
         print(factor_coverage(df_z, z_columns).to_string(index=False))
 
-        # Droppa originalfaktorerna efter att z-kolumnerna har skapats
-        cols_to_drop = [c for c in features_to_zscore if c in df_z.columns]
-        df_z = df_z.drop(columns=cols_to_drop)
+        # Droppa originalfaktorerna efter att z-kolumnerna har skapats (obs använder inte längre denna rad))
+        # cols_to_drop = [c for c in features_to_zscore if c in df_z.columns]
+        # df_z = df_z.drop(columns=cols_to_drop)
 
         # Spara den nya filen med de z-standardiserade variablerna
         df_z.to_parquet(output_path, index=False)
@@ -117,8 +117,8 @@ params = [
 z_cols = [c for c in params if c in df1.columns]
 df1 = z_standardize_time_vb(df1, z_cols, prefix="z_")
 
-# Ta bort originalkolumnerna så att endast z-variablerna finns kvar i output
-df1 = df1.drop(columns=z_cols)
+# # Ta bort originalkolumnerna så att endast z-variablerna finns kvar i output (obs inte använda denna rad längre))
+# df1 = df1.drop(columns=z_cols)
 
 # Spara 
 df1.to_parquet("Data/Dataframes/merged_df_with_z_vb.parquet", index=False)
