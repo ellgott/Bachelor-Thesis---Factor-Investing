@@ -1,7 +1,6 @@
 import pandas as pd
 from Parametrar_enum import z_parametrar, Parametrar
 from pathlib import Path
-import json
 import matplotlib.pyplot as plt
 
 # ------------------------------------------------------------
@@ -9,7 +8,7 @@ import matplotlib.pyplot as plt
 # ------------------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parent.parent # Hämta data ur mappen Data/ och sätter home-directory till föregående mapp
         
-file_path = BASE_DIR / "Data" / "Dataframes" / "merged_df_with_z_vb.parquet"
+file_path = BASE_DIR / "Data" / "Dataframes" / "merged_df_with_variables.parquet"
 
 df = pd.read_parquet(file_path)
 data = df.to_dict(orient="index")
