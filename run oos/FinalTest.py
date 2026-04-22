@@ -56,9 +56,9 @@ EXPERIMENT_NAME = 'Original Robustness Expanded Logging'
 # ── Grid settings ──
 DATA_START = '2005-01-01'
 REBAL = 3
-MIN_COVERAGE = 0.20
+MIN_COVERAGE = 0.30
 
-DT_LIST  = [1, 3, 6]
+DT_LIST  = [1, 3, 6, 12]
 REG_LIST = ['ols', 'elasticnet']
 N_LIST   = [100, 50, 25]
 
