@@ -3,20 +3,22 @@ from pathlib import Path
 import pandas as pd
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from V1.Parametrar_enum import Parametrar, regressionType, Groups, z_parametrar
+from V1.Parametrar_enum import Parametrar, regressionType, Groups, z_parametrar, Groups_Tom_with_VIX
 from Tests.ValidationV1_sc import *
 from V3.class_V3 import FactorInvestingModel
 from define_test import runModelTesting
 
 
-experiment_name = 'Excess Return - short span - RET'
-      
+experiment_name = 'VIX test'
+"""
 parameter_list = {'All': Groups.all(), 'Z_parametrar': z_parametrar.all(), 
                   'Grupper': [Groups.financial_health, Groups.macro_growth, Groups.momentum, Groups.profitability],
                  'Predictive': [Parametrar.EP, Parametrar.LOG_MCAP, Parametrar.CFP, Parametrar.MOM6_1, Parametrar.MOM12_1,
                   Parametrar.VOL12, Parametrar.REV1, Parametrar.GP, Parametrar.SOLIDITY, Parametrar.ROA,
                   Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP]}
+"""
 
+parameter_list = {"VIX": Groups_Tom_with_VIX.all()}
 # Short spans
 train_short = [['2005-01', '2006-01'], ['2006-01', '2008-01'], ['2007-01', '2008-01'], ['2008-01', '2009-01'], ['2009-01', '2010-01'], 
                ['2010-01', '2011-01'], ['2011-01', '2012-01'], ['2012-01', '2013-01'], ['2013-01', '2014-01'], ['2014-01', '2015-01'],

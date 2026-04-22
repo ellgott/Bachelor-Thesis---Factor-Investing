@@ -119,7 +119,7 @@ class FactorInvestingModel():
 
     def _build_selected_group_features(self, parameters):
         for p in parameters:
-            if isinstance(p, Groups):
+            if getattr(p, 'is_group', False):
                 self.df[p.name] = p.compute(self.df)
     
         
