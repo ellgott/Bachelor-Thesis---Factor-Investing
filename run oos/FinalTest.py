@@ -59,7 +59,7 @@ REBAL = 3
 MIN_COVERAGE = 0.30
 
 DT_LIST  = [1, 3, 6, 12]
-REG_LIST = ['ols', 'elasticnet']
+REG_LIST = ['ridge']
 N_LIST   = [100, 50, 25]
 
 RAW_FACTORS = [
