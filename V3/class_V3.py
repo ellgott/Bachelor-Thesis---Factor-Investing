@@ -71,10 +71,12 @@ class FactorInvestingModel():
 
         # beräkna avkastning
         self.df["Return_ahead"] = (
-            self.df
-            .groupby(self.id_col)["ret_monthly"]
-            .transform(lambda x: (1 + x.shift(-1)).rolling(dt).apply(np.prod, raw=True) - 1)
-        )
+            self.df.groupby(self.id_col)["ret_monthly"]
+            .transform(lambda x: (1 + x)
+            .rolling(self.dt)
+            .apply(np.prod, raw=True)
+            .shift(-self.dt) - 1)
+            )
 
         # ta bort rader där vi saknar framtida värde
         self.df = self.df.dropna(subset=['Return_ahead'])
