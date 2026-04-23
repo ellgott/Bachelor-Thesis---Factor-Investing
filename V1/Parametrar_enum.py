@@ -155,7 +155,7 @@ class Groups(Enum):
         return [g.name for g in cls]
     
     
-class Groups_Tom_with_VIX(Enum):
+class Groups_Tom(Enum):
     LOG_MCAP = ("z_LOG_MCAP", None)
     REV1 = ("z_REV1", None)
     TURNOVER = ("z_TURNOVER", None)
@@ -189,214 +189,71 @@ class Groups_Tom_with_VIX(Enum):
                     - df["z_FORETAGSRISK"]) / 5
     )
 
-    # =========================
-    # VALUE × signals
-    # =========================
+
+    def __init__(self, cols, func):
+        self.cols = cols if isinstance(cols, list) else [cols]
+        self.func = func
+    
+    def compute(self, df):
+        if self.func is None:
+            return df[self.cols[0]]
+        return self.func(df)
+    
+    @property
+    def is_group(self):
+        return self.func is not None
+
+    @classmethod 
+    def all(cls):
+        return list(cls)
+    
+    @classmethod
+    def raw(cls):
+        return [x for x in cls if not x.is_group]
+    
+    @classmethod
+    def grouped(cls):
+        return [x for x in cls if x.is_group]
+    
+    @classmethod
+    def all_names(cls):
+        return [g.name for g in cls]
+
+
+class Groups_Tom_with_VIX(Enum):
+    LOG_MCAP = ("z_LOG_MCAP", None)
+    REV1 = ("z_REV1", None)
+    TURNOVER = ("z_TURNOVER", None)
+
     VALUE_VIX = (
-        ["z_BM", "z_EP", "z_CFP", "z_VIX"],
+        ["z_BM", "z_EP", "z_CFP"],
         lambda df: ((df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3) * df["z_VIX"]
     )
-    VALUE_VVIX = (
-        ["z_BM", "z_EP", "z_CFP", "z_VVIX"],
-        lambda df: ((df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3) * df["z_VVIX"]
-    )
-    VALUE_VVIX_VIX = (
-        ["z_BM", "z_EP", "z_CFP", "z_VVIX_VIX"],
-        lambda df: ((df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3) * df["z_VVIX_VIX"]
-    )
-    VALUE_credit_spread = (
-        ["z_BM", "z_EP", "z_CFP", "z_credit_spread"],
-        lambda df: ((df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3) * df["z_credit_spread"]
-    )
-    VALUE_term_spread = (
-        ["z_BM", "z_EP", "z_CFP", "z_term_spread"],
-        lambda df: ((df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3) * df["z_term_spread"]
-    )
-    VALUE_inflation_yoy = (
-        ["z_BM", "z_EP", "z_CFP", "z_inflation_yoy"],
-        lambda df: ((df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3) * df["z_inflation_yoy"]
-    )
-    VALUE_rate_change = (
-        ["z_BM", "z_EP", "z_CFP", "z_rate_change"],
-        lambda df: ((df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3) * df["z_rate_change"]
-    )
-    VALUE_ip_growth_yoy = (
-        ["z_BM", "z_EP", "z_CFP", "z_ip_growth_yoy"],
-        lambda df: ((df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3) * df["z_ip_growth_yoy"]
-    )
-    VALUE_unemployment_change = (
-        ["z_BM", "z_EP", "z_CFP", "z_unemployment_change"],
-        lambda df: ((df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3) * df["z_unemployment_change"]
-    )
 
-    # =========================
-    # MOMENTUM × signals
-    # =========================
     MOMENTUM_VIX = (
-        ["z_MOM12_1", "z_MOM6_1", "z_VIX"],
+        ["z_MOM12_1", "z_MOM6_1"],
         lambda df: ((df["z_MOM12_1"] + df["z_MOM6_1"]) / 2) * df["z_VIX"]
     )
-    MOMENTUM_VVIX = (
-        ["z_MOM12_1", "z_MOM6_1", "z_VVIX"],
-        lambda df: ((df["z_MOM12_1"] + df["z_MOM6_1"]) / 2) * df["z_VVIX"]
-    )
-    MOMENTUM_VVIX_VIX = (
-        ["z_MOM12_1", "z_MOM6_1", "z_VVIX_VIX"],
-        lambda df: ((df["z_MOM12_1"] + df["z_MOM6_1"]) / 2) * df["z_VVIX_VIX"]
-    )
-    MOMENTUM_credit_spread = (
-        ["z_MOM12_1", "z_MOM6_1", "z_credit_spread"],
-        lambda df: ((df["z_MOM12_1"] + df["z_MOM6_1"]) / 2) * df["z_credit_spread"]
-    )
-    MOMENTUM_term_spread = (
-        ["z_MOM12_1", "z_MOM6_1", "z_term_spread"],
-        lambda df: ((df["z_MOM12_1"] + df["z_MOM6_1"]) / 2) * df["z_term_spread"]
-    )
-    MOMENTUM_inflation_yoy = (
-        ["z_MOM12_1", "z_MOM6_1", "z_inflation_yoy"],
-        lambda df: ((df["z_MOM12_1"] + df["z_MOM6_1"]) / 2) * df["z_inflation_yoy"]
-    )
-    MOMENTUM_rate_change = (
-        ["z_MOM12_1", "z_MOM6_1", "z_rate_change"],
-        lambda df: ((df["z_MOM12_1"] + df["z_MOM6_1"]) / 2) * df["z_rate_change"]
-    )
-    MOMENTUM_ip_growth_yoy = (
-        ["z_MOM12_1", "z_MOM6_1", "z_ip_growth_yoy"],
-        lambda df: ((df["z_MOM12_1"] + df["z_MOM6_1"]) / 2) * df["z_ip_growth_yoy"]
-    )
-    MOMENTUM_unemployment_change = (
-        ["z_MOM12_1", "z_MOM6_1", "z_unemployment_change"],
-        lambda df: ((df["z_MOM12_1"] + df["z_MOM6_1"]) / 2) * df["z_unemployment_change"]
+
+    QUALITY = (
+        ["z_ROA", "z_ROE", "z_OP", "z_GP", "z_MARGIN"],
+        lambda df: (df["z_ROA"] + df["z_ROE"] + df["z_OP"]
+                    + df["z_GP"] + df["z_MARGIN"]) / 5
     )
 
-    # =========================
-    # QUALITY × signals
-    # =========================
-    QUALITY_VIX = (
-        ["z_ROA", "z_ROE", "z_OP", "z_GP", "z_MARGIN", "z_VIX"],
-        lambda df: ((df["z_ROA"] + df["z_ROE"] + df["z_OP"] + df["z_GP"] + df["z_MARGIN"]) / 5) * df["z_VIX"]
-    )
-    QUALITY_VVIX = (
-        ["z_ROA", "z_ROE", "z_OP", "z_GP", "z_MARGIN", "z_VVIX"],
-        lambda df: ((df["z_ROA"] + df["z_ROE"] + df["z_OP"] + df["z_GP"] + df["z_MARGIN"]) / 5) * df["z_VVIX"]
-    )
-    QUALITY_VVIX_VIX = (
-        ["z_ROA", "z_ROE", "z_OP", "z_GP", "z_MARGIN", "z_VVIX_VIX"],
-        lambda df: ((df["z_ROA"] + df["z_ROE"] + df["z_OP"] + df["z_GP"] + df["z_MARGIN"]) / 5) * df["z_VVIX_VIX"]
-    )
-    QUALITY_credit_spread = (
-        ["z_ROA", "z_ROE", "z_OP", "z_GP", "z_MARGIN", "z_credit_spread"],
-        lambda df: ((df["z_ROA"] + df["z_ROE"] + df["z_OP"] + df["z_GP"] + df["z_MARGIN"]) / 5) * df["z_credit_spread"]
-    )
-    QUALITY_term_spread = (
-        ["z_ROA", "z_ROE", "z_OP", "z_GP", "z_MARGIN", "z_term_spread"],
-        lambda df: ((df["z_ROA"] + df["z_ROE"] + df["z_OP"] + df["z_GP"] + df["z_MARGIN"]) / 5) * df["z_term_spread"]
-    )
-    QUALITY_inflation_yoy = (
-        ["z_ROA", "z_ROE", "z_OP", "z_GP", "z_MARGIN", "z_inflation_yoy"],
-        lambda df: ((df["z_ROA"] + df["z_ROE"] + df["z_OP"] + df["z_GP"] + df["z_MARGIN"]) / 5) * df["z_inflation_yoy"]
-    )
-    QUALITY_rate_change = (
-        ["z_ROA", "z_ROE", "z_OP", "z_GP", "z_MARGIN", "z_rate_change"],
-        lambda df: ((df["z_ROA"] + df["z_ROE"] + df["z_OP"] + df["z_GP"] + df["z_MARGIN"]) / 5) * df["z_rate_change"]
-    )
-    QUALITY_ip_growth_yoy = (
-        ["z_ROA", "z_ROE", "z_OP", "z_GP", "z_MARGIN", "z_ip_growth_yoy"],
-        lambda df: ((df["z_ROA"] + df["z_ROE"] + df["z_OP"] + df["z_GP"] + df["z_MARGIN"]) / 5) * df["z_ip_growth_yoy"]
-    )
-    QUALITY_unemployment_change = (
-        ["z_ROA", "z_ROE", "z_OP", "z_GP", "z_MARGIN", "z_unemployment_change"],
-        lambda df: ((df["z_ROA"] + df["z_ROE"] + df["z_OP"] + df["z_GP"] + df["z_MARGIN"]) / 5) * df["z_unemployment_change"]
+    GROWTH = (
+        ["z_ASSET_GROWTH", "z_SALES_GROWTH_YOY", "z_GROWTH", "z_CAPALLOC"],
+        lambda df: (df["z_ASSET_GROWTH"] + df["z_SALES_GROWTH_YOY"]
+                    + df["z_GROWTH"] - df["z_CAPALLOC"]) / 4
     )
 
-    # =========================
-    # GROWTH × signals
-    # =========================
-    GROWTH_VIX = (
-        ["z_ASSET_GROWTH", "z_SALES_GROWTH_YOY", "z_GROWTH", "z_CAPALLOC", "z_VIX"],
-        lambda df: ((df["z_ASSET_GROWTH"] + df["z_SALES_GROWTH_YOY"] + df["z_GROWTH"] - df["z_CAPALLOC"]) / 4) * df["z_VIX"]
-    )
-    GROWTH_VVIX = (
-        ["z_ASSET_GROWTH", "z_SALES_GROWTH_YOY", "z_GROWTH", "z_CAPALLOC", "z_VVIX"],
-        lambda df: ((df["z_ASSET_GROWTH"] + df["z_SALES_GROWTH_YOY"] + df["z_GROWTH"] - df["z_CAPALLOC"]) / 4) * df["z_VVIX"]
-    )
-    GROWTH_VVIX_VIX = (
-        ["z_ASSET_GROWTH", "z_SALES_GROWTH_YOY", "z_GROWTH", "z_CAPALLOC", "z_VVIX_VIX"],
-        lambda df: ((df["z_ASSET_GROWTH"] + df["z_SALES_GROWTH_YOY"] + df["z_GROWTH"] - df["z_CAPALLOC"]) / 4) * df["z_VVIX_VIX"]
-    )
-    GROWTH_credit_spread = (
-        ["z_ASSET_GROWTH", "z_SALES_GROWTH_YOY", "z_GROWTH", "z_CAPALLOC", "z_credit_spread"],
-        lambda df: ((df["z_ASSET_GROWTH"] + df["z_SALES_GROWTH_YOY"] + df["z_GROWTH"] - df["z_CAPALLOC"]) / 4) * df["z_credit_spread"]
-    )
-    GROWTH_term_spread = (
-        ["z_ASSET_GROWTH", "z_SALES_GROWTH_YOY", "z_GROWTH", "z_CAPALLOC", "z_term_spread"],
-        lambda df: ((df["z_ASSET_GROWTH"] + df["z_SALES_GROWTH_YOY"] + df["z_GROWTH"] - df["z_CAPALLOC"]) / 4) * df["z_term_spread"]
-    )
-    GROWTH_inflation_yoy = (
-        ["z_ASSET_GROWTH", "z_SALES_GROWTH_YOY", "z_GROWTH", "z_CAPALLOC", "z_inflation_yoy"],
-        lambda df: ((df["z_ASSET_GROWTH"] + df["z_SALES_GROWTH_YOY"] + df["z_GROWTH"] - df["z_CAPALLOC"]) / 4) * df["z_inflation_yoy"]
-    )
-    GROWTH_rate_change = (
-        ["z_ASSET_GROWTH", "z_SALES_GROWTH_YOY", "z_GROWTH", "z_CAPALLOC", "z_rate_change"],
-        lambda df: ((df["z_ASSET_GROWTH"] + df["z_SALES_GROWTH_YOY"] + df["z_GROWTH"] - df["z_CAPALLOC"]) / 4) * df["z_rate_change"]
-    )
-    GROWTH_ip_growth_yoy = (
-        ["z_ASSET_GROWTH", "z_SALES_GROWTH_YOY", "z_GROWTH", "z_CAPALLOC", "z_ip_growth_yoy"],
-        lambda df: ((df["z_ASSET_GROWTH"] + df["z_SALES_GROWTH_YOY"] + df["z_GROWTH"] - df["z_CAPALLOC"]) / 4) * df["z_ip_growth_yoy"]
-    )
-    GROWTH_unemployment_change = (
-        ["z_ASSET_GROWTH", "z_SALES_GROWTH_YOY", "z_GROWTH", "z_CAPALLOC", "z_unemployment_change"],
-        lambda df: ((df["z_ASSET_GROWTH"] + df["z_SALES_GROWTH_YOY"] + df["z_GROWTH"] - df["z_CAPALLOC"]) / 4) * df["z_unemployment_change"]
+    RISK = (
+        ["z_LEVERAGE", "z_SOLIDITY", "z_VOL12", "z_MARKNADSRISK", "z_FORETAGSRISK"],
+        lambda df: ((-df["z_LEVERAGE"] + df["z_SOLIDITY"]
+                    - df["z_VOL12"] - df["z_MARKNADSRISK"]
+                    - df["z_FORETAGSRISK"]) / 5) * df["z_credit_spread"]
     )
 
-    # =========================
-    # RISK × signals
-    # =========================
-    RISK_VIX = (
-        ["z_LEVERAGE", "z_SOLIDITY", "z_VOL12", "z_MARKNADSRISK", "z_FORETAGSRISK", "z_VIX"],
-        lambda df: ((-df["z_LEVERAGE"] + df["z_SOLIDITY"] - df["z_VOL12"]
-                     - df["z_MARKNADSRISK"] - df["z_FORETAGSRISK"]) / 5) * df["z_VIX"]
-    )
-    RISK_VVIX = (
-        ["z_LEVERAGE", "z_SOLIDITY", "z_VOL12", "z_MARKNADSRISK", "z_FORETAGSRISK", "z_VVIX"],
-        lambda df: ((-df["z_LEVERAGE"] + df["z_SOLIDITY"] - df["z_VOL12"]
-                     - df["z_MARKNADSRISK"] - df["z_FORETAGSRISK"]) / 5) * df["z_VVIX"]
-    )
-    RISK_VVIX_VIX = (
-        ["z_LEVERAGE", "z_SOLIDITY", "z_VOL12", "z_MARKNADSRISK", "z_FORETAGSRISK", "z_VVIX_VIX"],
-        lambda df: ((-df["z_LEVERAGE"] + df["z_SOLIDITY"] - df["z_VOL12"]
-                     - df["z_MARKNADSRISK"] - df["z_FORETAGSRISK"]) / 5) * df["z_VVIX_VIX"]
-    )
-    RISK_credit_spread = (
-        ["z_LEVERAGE", "z_SOLIDITY", "z_VOL12", "z_MARKNADSRISK", "z_FORETAGSRISK", "z_credit_spread"],
-        lambda df: ((-df["z_LEVERAGE"] + df["z_SOLIDITY"] - df["z_VOL12"]
-                     - df["z_MARKNADSRISK"] - df["z_FORETAGSRISK"]) / 5) * df["z_credit_spread"]
-    )
-    RISK_term_spread = (
-        ["z_LEVERAGE", "z_SOLIDITY", "z_VOL12", "z_MARKNADSRISK", "z_FORETAGSRISK", "z_term_spread"],
-        lambda df: ((-df["z_LEVERAGE"] + df["z_SOLIDITY"] - df["z_VOL12"]
-                     - df["z_MARKNADSRISK"] - df["z_FORETAGSRISK"]) / 5) * df["z_term_spread"]
-    )
-    RISK_inflation_yoy = (
-        ["z_LEVERAGE", "z_SOLIDITY", "z_VOL12", "z_MARKNADSRISK", "z_FORETAGSRISK", "z_inflation_yoy"],
-        lambda df: ((-df["z_LEVERAGE"] + df["z_SOLIDITY"] - df["z_VOL12"]
-                     - df["z_MARKNADSRISK"] - df["z_FORETAGSRISK"]) / 5) * df["z_inflation_yoy"]
-    )
-    RISK_rate_change = (
-        ["z_LEVERAGE", "z_SOLIDITY", "z_VOL12", "z_MARKNADSRISK", "z_FORETAGSRISK", "z_rate_change"],
-        lambda df: ((-df["z_LEVERAGE"] + df["z_SOLIDITY"] - df["z_VOL12"]
-                     - df["z_MARKNADSRISK"] - df["z_FORETAGSRISK"]) / 5) * df["z_rate_change"]
-    )
-    RISK_ip_growth_yoy = (
-        ["z_LEVERAGE", "z_SOLIDITY", "z_VOL12", "z_MARKNADSRISK", "z_FORETAGSRISK", "z_ip_growth_yoy"],
-        lambda df: ((-df["z_LEVERAGE"] + df["z_SOLIDITY"] - df["z_VOL12"]
-                     - df["z_MARKNADSRISK"] - df["z_FORETAGSRISK"]) / 5) * df["z_ip_growth_yoy"]
-    )
-    RISK_unemployment_change = (
-        ["z_LEVERAGE", "z_SOLIDITY", "z_VOL12", "z_MARKNADSRISK", "z_FORETAGSRISK", "z_unemployment_change"],
-        lambda df: ((-df["z_LEVERAGE"] + df["z_SOLIDITY"] - df["z_VOL12"]
-                     - df["z_MARKNADSRISK"] - df["z_FORETAGSRISK"]) / 5) * df["z_unemployment_change"]
-    )
 
     def __init__(self, cols, func):
         self.cols = cols if isinstance(cols, list) else [cols]
