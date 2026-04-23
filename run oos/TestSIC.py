@@ -4,6 +4,7 @@ matplotlib.use('Agg')
 import sys
 import time
 import warnings
+import gc
 import numpy as np
 import pandas as pd
 from pathlib import Path
@@ -122,34 +123,48 @@ def add_industry_group(panel):
     return panel
 
 def build_interactions_on_window(panel, base_factors, signals, train_end_date):
-    interaction_cols = []
+    """
+    Memory-safer interaction builder:
+    - works on a narrow copy
+    - creates interaction columns in one concat
+    - stores new numeric columns as float32
+    """
+    panel = panel.copy()
+
     fac_z_cols = {}
     for fac in base_factors:
         if fac not in panel.columns:
             continue
         fac_z = f'_fz_{fac}'
         grouped = panel.groupby('date')[fac]
-        panel[fac_z] = ((panel[fac] - grouped.transform('mean')) / grouped.transform('std'))
-        panel[fac_z] = panel[fac_z].replace([np.inf, -np.inf], np.nan).fillna(0)
+        z = ((panel[fac] - grouped.transform('mean')) / grouped.transform('std'))
+        panel[fac_z] = z.replace([np.inf, -np.inf], np.nan).fillna(0).astype('float32')
         fac_z_cols[fac] = fac_z
 
     train_mask = panel['date'] < train_end_date
+    interaction_data = {}
+    interaction_cols = []
+
     for signal in signals:
         if signal not in panel.columns:
             continue
-        train_monthly = panel[train_mask].groupby('date')[signal].first()
+
+        train_monthly = panel.loc[train_mask].groupby('date')[signal].first()
         ts_mean = train_monthly.mean()
         ts_std = train_monthly.std()
         if ts_std < 1e-10 or pd.isna(ts_std):
             continue
-        sig_std = f'_ss_{signal}'
-        panel[sig_std] = (panel[signal] - ts_mean) / ts_std
-        panel[sig_std] = panel[sig_std].fillna(0)
+
+        sig_std = ((panel[signal] - ts_mean) / ts_std).fillna(0).astype('float32')
+
         for fac, fac_z in fac_z_cols.items():
             name = f'{signal}_x_{fac}'
-            panel[name] = panel[sig_std] * panel[fac_z]
+            interaction_data[name] = (sig_std * panel[fac_z]).astype('float32')
             interaction_cols.append(name)
-        panel.drop(columns=[sig_std], inplace=True)
+
+    if interaction_data:
+        interaction_df = pd.DataFrame(interaction_data, index=panel.index)
+        panel = pd.concat([panel, interaction_df], axis=1)
 
     panel.drop(columns=list(fac_z_cols.values()), inplace=True, errors='ignore')
     return panel, interaction_cols
@@ -182,8 +197,23 @@ def filter_panel_to_window(panel, start_date, end_date):
     return panel[(panel['date'] >= start_date) & (panel['date'] < end_date)].copy()
 
 def run_single_fit(panel, features, dt, reg_type, train_months, live_months):
+    """
+    Use a narrow, compact panel to avoid copying unnecessary columns.
+    """
+    base_cols = ['stock_id', 'date', 'ret']
+    keep_cols = [c for c in base_cols + list(features) if c in panel.columns]
+    keep_cols = list(dict.fromkeys(keep_cols))
+
+    compact = panel.loc[:, keep_cols].copy()
+
+    for c in compact.columns:
+        if c in ['stock_id', 'date']:
+            continue
+        if pd.api.types.is_float_dtype(compact[c]) or pd.api.types.is_integer_dtype(compact[c]):
+            compact[c] = pd.to_numeric(compact[c], errors='coerce').astype('float32')
+
     model = ExpandingOOSModel()
-    model._panel = panel.copy()
+    model._panel = compact
     model.dt = dt
     model._panel['fwd_ret'] = model._panel.groupby('stock_id')['ret'].shift(-dt)
 
@@ -206,7 +236,7 @@ def run_single_fit(panel, features, dt, reg_type, train_months, live_months):
     try:
         model.run_oos(reg_type=reg_type, val_months=0, live_months=live_months, rebal_months=REBAL)
     except Exception as e:
-        print(f"      run_oos FAIL: {e}")
+        print(f'      run_oos FAIL: {e}')
         return None, None
 
     return model, valid
@@ -398,6 +428,9 @@ for industry_filter in INDUSTRY_FILTERS:
                         }
                         result.update(port_metrics)
                         all_results.append(result)
+
+                del model
+                gc.collect()
 
 elapsed_total = time.time() - t_total
 results_df = pd.DataFrame(all_results)
