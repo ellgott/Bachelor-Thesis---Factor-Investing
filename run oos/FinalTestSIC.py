@@ -35,7 +35,7 @@ DATA_START = '2005-01-01'
 REBAL = 3
 MIN_COVERAGE = 0.30
 DT_LIST  = [1, 3, 6, 12]
-REG_LIST = ['ridge']
+REG_LIST = ['ols', 'elasticnet']
 INDUSTRY_FILTER = None
 
 RAW_FACTORS = [
