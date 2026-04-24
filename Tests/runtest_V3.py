@@ -9,13 +9,9 @@ from V3.class_V3 import FactorInvestingModel
 from define_test import runModelTesting
 
 
-experiment_name = 'All Parameter Groups Short Span'
+experiment_name = 'Filtered outliers + dt in training - Short Span'
 
-parameter_list = {'All': Groups.all(), 'Z_parametrar': z_parametrar.all(), 
-                  'Grupper': [Groups.financial_health, Groups.macro_growth, Groups.momentum, Groups.profitability],
-                 'Predictive Raw': [Parametrar.EP, Parametrar.LOG_MCAP, Parametrar.CFP, Parametrar.MOM6_1, Parametrar.MOM12_1,
-                  Parametrar.VOL12, Parametrar.REV1, Parametrar.GP, Parametrar.SOLIDITY, Parametrar.ROA,
-                  Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP], 
+parameter_list = {'Z_parametrar': z_parametrar.all(),  
                   "VIX": Groups_Tom_with_VIX.all(),
                   "Groups Tom": Groups_Tom.all()}
 
@@ -41,22 +37,21 @@ test_long = [['2015-02', '2019-02'], ['2016-02', '2020-02'], ['2017-02', '2021-0
 
 reg_list = [regressionType.Ridge, regressionType.OLS, regressionType.ElasticNet, regressionType.Lasso, regressionType.BayesianRidge]
 
-dt_list = [3,6,9,12]
+dt_list = [1,3,6,9,12]
 
 
 # Iterera över testförutsättningarna
 
-for test_span, train_span in zip(test_short, train_short): # Long/medium/short span
-    for dt in dt_list:
+for test_span, train_span in zip(test_med, train_med): # Long/medium/short span
+    for reg in reg_list:
         for parameter_name, parameters in parameter_list.items():
-            for reg in reg_list:
+            for dt in dt_list:
                 Model = FactorInvestingModel()
                 Model.chooseParameters(parameters, train_span, dt)
                 Model.buildFloatMatrice()
-                try:
-                    runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name)
-                except Exception:
-                    continue
+
+                runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name)
+
 
 
 

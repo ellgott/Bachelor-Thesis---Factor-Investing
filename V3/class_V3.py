@@ -17,14 +17,14 @@ class FactorInvestingModel():
 
     def __init__(self):
 
-        print("CLASS FILE:", __file__)
+        #print("CLASS FILE:", __file__)
 
         file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb.parquet"
 
         self.df = pd.read_parquet(file).copy() # Kopierar df för att inte ändra originalet
 
-        print("Loaded raw shape:", self.df.shape)
-        print(self.df.head())
+        #print("Loaded raw shape:", self.df.shape)
+        #print(self.df.head())
 
         # Viktig data
         self.id_col = "PERMNO"
@@ -86,7 +86,12 @@ class FactorInvestingModel():
 
         self.df['Excess_return'] = self.df['Return_ahead'] - self.df['Mean_return_ahead']
 
-    
+        lower_bound = np.percentile(self.df['Excess_return'], 1)  # Omformaterar högstavärdena av datan för att minska outliers
+        upper_bound = np.percentile(self.df['Excess_return'], 99)
+#
+        self.df["Excess_return"] = self.df["Excess_return"].clip(lower=lower_bound, upper=upper_bound)
+
+
     def _convertToFloat(self,d):
         try:
             result = float(d)
@@ -162,11 +167,15 @@ class FactorInvestingModel():
 
         failures = {p: 0 for p in self.parameters}
 
-        for row in df_filtered.itertuples(index=False):
+        n = 0
+        limit = self.dt
+
+        for row in df_filtered.itertuples(index=False): # Testar att bara använda oberoende mätpunkter
 
             X_list = [self._convertToFloat(getattr(row, p)) for p in self.parameters]
+            n += 1
 
-            if all(isinstance(x, float) for x in X_list):
+            if (all(isinstance(x, float) for x in X_list) and (n-1)%limit == 0):
                 y_e = self._convertToFloat(getattr(row, 'Excess_return'))
                 y_r = self._convertToFloat(getattr(row, 'Return_ahead'))
                 y_p = self._convertToFloat(getattr(row, 'PRC'))
@@ -179,7 +188,7 @@ class FactorInvestingModel():
                             'prc_t': getattr(row, 'PRC'),
                             'prc_f': getattr(row, 'PRC_ahead'),
                             'Mean_return_ahead': getattr(row, 'Mean_return_ahead')})
-                    
+                
                     X.append(X_list)
                     y_excess.append(y_e)
                     y_return.append(y_r)
@@ -223,7 +232,7 @@ class FactorInvestingModel():
         y = np.asarray(self.float_y, dtype=float)
 
         alphas = np.logspace(-6, 6, 50) # Skapar olika alpha-värden
-        ridge_cv = RidgeCV(alphas=alphas, cv=5) # Testar alphavärdena med 5-fold cross-validation med 5-fold cross-validation
+        ridge_cv = RidgeCV(alphas=alphas, cv=5, fit_intercept=True) # Testar alphavärdena med 5-fold cross-validation med 5-fold cross-validation
         ridge_cv.fit(X, y) # Loopar över alla alphavärden och väljer ut bästa alpha
 
         best_alpha = ridge_cv.alpha_
@@ -236,9 +245,7 @@ class FactorInvestingModel():
         self.best_alpha = best_alpha
         self.coef_ = model.coef_
         self.intercept_ = model.intercept_
-        
-        self.bayesian = False
-        self.BNN = False
+
 
         return model
     
@@ -250,15 +257,12 @@ class FactorInvestingModel():
         X = np.asarray(self.float_X, dtype=float) 
         y = np.asarray(self.float_y, dtype=float)
 
-        model = LinearRegression()
+        model = LinearRegression(fit_intercept=True)
         model.fit(X, y)
 
         self.model = model
         self.coef_ = model.coef_.copy()
         self.intercept_ = model.intercept_
-
-        self.bayesian = False
-        self.BNN = False
 
         return model
 
@@ -276,9 +280,6 @@ class FactorInvestingModel():
         self.model = model
         self.coef_ = model.coef_
         self.intercept_ = model.intercept_
-
-        self.bayesian = False
-        self.BNN = False
 
         return model
 
@@ -306,8 +307,6 @@ class FactorInvestingModel():
         self.coef_ = model.coef_
         self.intercept_ = model.intercept_
 
-        self.bayesian = False
-        self.BNN = False
         
         return model
         
@@ -333,7 +332,6 @@ class FactorInvestingModel():
 
 
         self.model.fit(X,y)
-        self.bayesian = False
 
     def _runBayesianRidge(self):
         if not hasattr(self, 'float_X') or not hasattr(self, 'float_y'):
@@ -348,8 +346,6 @@ class FactorInvestingModel():
         model.fit(self.float_X, self.float_y)
 
         self.model = model
-        self.bayesian = True
-        self.BNN = False
 
 
 
