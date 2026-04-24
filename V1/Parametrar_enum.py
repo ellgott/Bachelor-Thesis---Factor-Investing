@@ -286,7 +286,6 @@ class Groups_Tom_with_VIX(Enum):
     
 
 class Sentiment_factors(str, Enum):
-    SIC2 = 'SIC2'
     inflation_yoy = 'inflation_yoy'
     rate_change = 'rate_change'
     term_spread = 'term_spread'
@@ -295,6 +294,7 @@ class Sentiment_factors(str, Enum):
     unemployment_change = 'unemployment_change'
     VIX = 'VIX'
     VVIX = 'VVIX'
+    VVIX_VIX = 'VVIX_VIX'
 
     @classmethod
     def all(cls):

@@ -24,6 +24,11 @@ class FactorInvestingModel():
 
         self.df = pd.read_parquet(file).copy() # Kopierar df för att inte ändra originalet
 
+        # VVIX_VIX
+        self.df['VVIX_VIX'] = np.where((self.df["VIX"].notna()) & (self.df["VIX"] !=0),
+                                       self.df["VVIX"] / self.df["VIX"],
+                                       np.nan)
+
         print("Loaded raw shape:", self.df.shape)
         print(self.df.head())
 

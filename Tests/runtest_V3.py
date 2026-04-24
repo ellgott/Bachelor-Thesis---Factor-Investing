@@ -18,9 +18,10 @@ parameter_list = {'All': Groups.all(), 'Z_parametrar': z_parametrar.all(),
                   Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP]}
 """
 
-#parameter_list = {"VIX": Groups_Tom_with_VIX.all()}
+parameter_list = {"VIX": Groups_Tom_with_VIX.all()}
 #parameter_list = {"Parametrar": Parametrar.all()}
-parameter_list = {"Groups": Groups_Tom.all()}
+#parameter_list = {"Groups": Groups_Tom.all()}
+
 # Short spans
 train_short = [['2005-01', '2006-01'], ['2006-01', '2008-01'], ['2007-01', '2008-01'], ['2008-01', '2009-01'], ['2009-01', '2010-01'], 
                ['2010-01', '2011-01'], ['2011-01', '2012-01'], ['2012-01', '2013-01'], ['2013-01', '2014-01'], ['2014-01', '2015-01'],
