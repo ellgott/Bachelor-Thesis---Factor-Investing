@@ -3,7 +3,7 @@ from pathlib import Path
 import pandas as pd
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
-from V1.Parametrar_enum import Parametrar, regressionType, Groups, z_parametrar, Groups_Tom_with_VIX
+from V1.Parametrar_enum import Parametrar, regressionType, z_parametrar, Groups_Tom_with_VIX, Groups_Tom
 from Tests.ValidationV1_sc import *
 from V3.class_V3 import FactorInvestingModel
 from define_test import runModelTesting
@@ -18,7 +18,9 @@ parameter_list = {'All': Groups.all(), 'Z_parametrar': z_parametrar.all(),
                   Parametrar.LEVERAGE, Parametrar.BM, Parametrar.ASSET_GROWTH, Parametrar.SALES_GROWTH_YOY, Parametrar.OP]}
 """
 
-parameter_list = {"VIX": Groups_Tom_with_VIX.all()}
+#parameter_list = {"VIX": Groups_Tom_with_VIX.all()}
+#parameter_list = {"Parametrar": Parametrar.all()}
+parameter_list = {"Groups": Groups_Tom.all()}
 # Short spans
 train_short = [['2005-01', '2006-01'], ['2006-01', '2008-01'], ['2007-01', '2008-01'], ['2008-01', '2009-01'], ['2009-01', '2010-01'], 
                ['2010-01', '2011-01'], ['2011-01', '2012-01'], ['2012-01', '2013-01'], ['2013-01', '2014-01'], ['2014-01', '2015-01'],

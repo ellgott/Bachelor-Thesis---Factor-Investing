@@ -5,11 +5,12 @@ import pymc as pm
 import arviz as az
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet, BayesianRidge
 from sklearn.neural_network import MLPRegressor
-from V1.Parametrar_enum import Groups
 from enum import Enum
 
 
 import warnings
+Path(__file__).resolve().parent.parent
+from V1.Parametrar_enum import Groups_Tom_with_VIX, Sentiment_factors
 
 warnings.filterwarnings("ignore")
 
@@ -56,9 +57,21 @@ class FactorInvestingModel():
     def chooseParameters(self, parameters, time_span, dt):
 
         self.original_parameters = parameters
-        self._build_selected_group_features(parameters)
 
-        self.parameters = [self._parameter_name(p) for p in parameters] # Lista med alla valda parametrar i str-format, används för att bygga matriserna
+        self._build_selected_group_features(parameters)
+        self._build_selected_group_sentiment_interactions(parameters)
+
+        self.parameters = [self._parameter_name(p) for p in parameters]
+        
+        if any(isinstance(p, Groups_Tom_with_VIX) and getattr(p, 'is_group', False) for p in parameters):
+            interaction_parameters = []
+
+            interaction_parameters = [f"{p.name}_x_{s.value}" 
+                                      for p in parameters
+                                      if isinstance(p, Groups_Tom_with_VIX) and getattr(p, 'is_group', False)
+                                      for s in Sentiment_factors.all()]
+            self.parameters += interaction_parameters
+        
         self.dt = dt
 
         start = pd.to_datetime(time_span[0])
@@ -107,20 +120,49 @@ class FactorInvestingModel():
         return x
 
  
+    # --------------------------------------------------------------------------
+    # Enumklasser för att hantera parametrar och grupper av parametrar
+    # --------------------------------------------------------------------------
+    def _has_groups(self, parameters):
+        return any(getattr(p, 'is_group', False) for p in parameters)
+    
     def _parameter_name(self, p):
         if isinstance(p, str):
             return p
         if isinstance(p, Enum):
-            if isinstance(p.value, str):
-                return p.value
-            return p.name
+            return p.value if isinstance(p.value, str) else p.name
         return str(p)
     
 
     def _build_selected_group_features(self, parameters):
+        if not self._has_groups(parameters):
+            return
+        
         for p in parameters:
             if getattr(p, 'is_group', False):
                 self.df[p.name] = p.compute(self.df)
+
+    def _build_selected_group_sentiment_interactions(self, parameters):
+        if not self._has_groups(parameters):
+            return
+        
+        for p in parameters:
+            if not isinstance(p, Groups_Tom_with_VIX):
+                continue
+
+            if not getattr(p, 'is_group', False):
+                continue
+
+            group_name = p.name
+
+            if group_name not in self.df.columns:
+                self.df[group_name] = p.compute(self.df)
+
+            for s in Sentiment_factors.all():
+                sentiment_name = s.value
+                interaction_name = f"{group_name}_x_{sentiment_name}"
+                self.df[interaction_name] = self.df[group_name] * self.df[sentiment_name]
+
     
         
     def buildFloatMatrice(self, test=False):
