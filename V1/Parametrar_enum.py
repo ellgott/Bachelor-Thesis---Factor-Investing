@@ -290,7 +290,7 @@ class Sentiment_factors(str, Enum):
     rate_change = 'rate_change'
     term_spread = 'term_spread'
     credit_spread = 'credit_spread'
-    ip_grpwth_yoy = 'ip_growth_yoy'
+    ip_growth_yoy = 'ip_growth_yoy'
     unemployment_change = 'unemployment_change'
     VIX = 'VIX'
     VVIX = 'VVIX'
