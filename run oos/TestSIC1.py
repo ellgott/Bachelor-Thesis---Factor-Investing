@@ -31,7 +31,7 @@ FG      = "Data/fear-greed-index.csv"
 SP500   = "Data/sp500_prices_2004_2024.csv"
 FF_PATH = "Data/ff_factors_official_2004_2024.csv"
 
-EXPERIMENT_NAME = 'Original Robustness SIC All Industries OLS Only'
+EXPERIMENT_NAME = 'Original Robustness SIC PART1 OLS Only'
 DATA_START = '2005-01-01'
 REBAL = 3
 MIN_COVERAGE = 0.30
@@ -40,16 +40,9 @@ DT_LIST  = [1, 3, 6, 12]
 REG_LIST = ['ols']
 
 INDUSTRY_FILTERS = [
-    None,
     "Tech",
     "Financials",
     "Industrials",
-    "Consumer",
-    "Energy",
-    "Materials",
-    "Utilities",
-    "Pharma_Healthcare",
-    "Other",
 ]
 
 RAW_FACTORS = [
@@ -441,7 +434,7 @@ print("█" * 70)
 
 out_dir = Path("Results")
 out_dir.mkdir(parents=True, exist_ok=True)
-results_path = out_dir / "final_original_sic_all_industries_ols_only.csv"
+results_path = out_dir / "final_original_sic_part1_ols_only.csv"
 results_df.to_csv(results_path, index=False)
 
 print(f"Results saved to {results_path}")
