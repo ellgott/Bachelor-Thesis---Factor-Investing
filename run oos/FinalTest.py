@@ -127,8 +127,8 @@ def _fit_lasso(X, y):
 
 def _fit_elasticnet(X, y):
     m = ElasticNetCV(
-        l1_ratio=[0.01, 0.025, 0.05, 0.10, 0.15],
-        alphas=np.logspace(-6, -1.5, 55),  # up to about 0.0316
+        l1_ratio=[0.01, 0.025, 0.05, 0.10],
+        alphas=np.logspace(-6, -2, 50),
         fit_intercept=True,
         cv=_TSCV,
         max_iter=30000,
@@ -151,7 +151,6 @@ def _fit_elasticnet(X, y):
             'n_nonzero': n_nonzero,
         }
     )
-
 
 REGRESSORS = {
     'ols': _fit_ols,
