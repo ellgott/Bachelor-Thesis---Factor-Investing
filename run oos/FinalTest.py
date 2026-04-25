@@ -15,11 +15,6 @@ Det gör att prediktionen, portföljkonstruktionen och avkastningsmätningen
 alla sker på samma månatliga horisont. Längre horisonter kräver en annan
 holding-period-backtest och används därför inte i huvudresultaten.
 
-Jag har också minskat antalet regressionsmetoder. I huvudtestet används OLS
-som enkel linjär basmodell och ElasticNet som regulariserad modell. Det gör
-jämförelsen tydligare och minskar risken för att resultaten uppfattas som
-data mining genom att för många modeller testas samtidigt.
-
 Regulariserade modeller använder TimeSeriesSplit i stället för vanlig KFold.
 Det är viktigt eftersom observationerna har en tidsordning. Datan sorteras
 dessutom efter datum innan modellen tränas, så att splitten i större grad
@@ -52,7 +47,7 @@ FF-filen är i procent eller decimalform och hanterar riskfri ränta olika för
 long-only och long/short.
 
 Sammanfattningsvis är den här versionen tänkt att vara mer försiktig och
-lättare att försvara: färre horisonter, färre regressionsmetoder, tydligare
+lättare att försvara: färre horisonter, tydligare
 modelljämförelser, transaktionskostnader och bättre hantering av
 makrointeraktioner.
 """
@@ -128,7 +123,7 @@ def _fit_ridge(X, y):
     Den krymper koefficienter men tar normalt inte bort faktorer helt.
     """
     m = RidgeCV(
-        alphas=[0.01, 0.1, 1.0, 10.0],
+        alphas=[0.1, 1.0, 10.0, 100.0],
         cv=_TSCV,
         fit_intercept=True,
     )
@@ -148,10 +143,12 @@ def _fit_ridge(X, y):
 
 def _fit_elasticnet(X, y):
     """
-    ElasticNet används som en blandning mellan Ridge och Lasso.
+    ElasticNet används som en kombination av Ridge och Lasso.
+    l1_ratio=0.5 ger lika vikt åt L1- och L2-regularisering.
+    Alpha väljs med tidsordnad korsvalidering.
     """
     m = ElasticNetCV(
-        l1_ratio=[0.25, 0.50],
+        l1_ratio=[0.50],
         alphas=np.logspace(-6, -3, 15),
         fit_intercept=True,
         cv=_TSCV,
