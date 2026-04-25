@@ -1234,7 +1234,16 @@ def run_alpha_test(model, ff_path, use_ls=True, net=False):
 # ═══════════════════════════════════════════════════════════════════════════
 
 DATA_START_DEFAULT = "2005-01-01"
-REBAL_DEFAULT = 3
+
+# Modellskattningen och portföljombalanseringen hålls isär.
+# Modellen skattas om kvartalsvis för att hålla körtiden rimlig.
+# Portföljen ombalanseras månadsvis eftersom dt=1 predikterar nästa månads avkastning.
+MODEL_REFIT_MONTHS = 3
+PORTFOLIO_REBAL_MONTHS = 1
+
+# Behålls som alias för äldre funktionsargument där rebal avser modell-refit.
+REBAL_DEFAULT = MODEL_REFIT_MONTHS
+
 MIN_COVERAGE = 0.30
 TCOST_BPS_DEFAULT = 50.0
 
@@ -1316,8 +1325,12 @@ def _set_fwd_ret(panel, dt):
 
 
 def _run_single_fit(panel, features, dt, reg_type, train_months, live_months,
-                    rebal=REBAL_DEFAULT):
-    """Kör en modellpassning för ett fönster."""
+                    rebal=MODEL_REFIT_MONTHS):
+    """Kör en modellpassning för ett fönster.
+
+    rebal styr hur ofta regressionen skattas om, inte hur ofta portföljen
+    ombalanseras.
+    """
     panel = _set_fwd_ret(panel, dt)
     model = FactorModel()
     model._panel = panel
@@ -1346,13 +1359,18 @@ def _run_single_fit(panel, features, dt, reg_type, train_months, live_months,
 
 
 def _evaluate_portfolio(model, long_pct, short_pct, use_ls, ff_path,
-                        tcost_bps=TCOST_BPS_DEFAULT, rf_series=None):
-    """Bygger portfölj och räknar ut brutto- och nettomått."""
+                        tcost_bps=TCOST_BPS_DEFAULT, rf_series=None,
+                        portfolio_rebal_months=PORTFOLIO_REBAL_MONTHS):
+    """Bygger portfölj och räknar ut brutto- och nettomått.
+
+    portfolio_rebal_months styr hur ofta innehaven byts ut. Detta är separat
+    från hur ofta regressionsmodellen skattas om.
+    """
     try:
         model.build_portfolios(
             long_pct=long_pct,
             short_pct=short_pct,
-            rebal_months=REBAL_DEFAULT,
+            rebal_months=portfolio_rebal_months,
             tcost_bps=tcost_bps,
         )
     except Exception:
@@ -1668,6 +1686,8 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
     print(f"  Regressions: {list(reg_list)}")
     print(f"  DT values: {list(dt_list)}")
     print(f"  Portfolio variants: {[v[3] for v in PORTFOLIO_VARIANTS]}")
+    print(f"  Model refit frequency: every {MODEL_REFIT_MONTHS} months")
+    print(f"  Portfolio rebalance frequency: every {PORTFOLIO_REBAL_MONTHS} month")
     print(f"  Transaction cost: {tcost_bps:.0f} bps round-trip")
     print(f"  Model fits: {total_fits}")
     print(f"  Total versions: {total_versions}")
@@ -1759,6 +1779,8 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
                             "window_label": w["label"],
                             "train_months": w["train_months"],
                             "live_months": w["live_months"],
+                            "model_refit_months": MODEL_REFIT_MONTHS,
+                            "portfolio_rebal_months": PORTFOLIO_REBAL_MONTHS,
                             "portfolio": port_label,
                             "long_pct": long_pct,
                             "short_pct": short_pct,
@@ -1832,8 +1854,10 @@ if __name__ == "__main__":
         fg_path=FG,
         sp500_path=SP500,
         dt_list=[1],
-        reg_list=["ols"],
+        reg_list=["ols", "ridge", "lasso", "elasticnet"],
         data_start="2005-01-01",
         tcost_bps=50.0,
         out_dir="Results",
     )
+
+
