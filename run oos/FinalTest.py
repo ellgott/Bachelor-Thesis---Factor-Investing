@@ -194,13 +194,13 @@ def _fit_ols(X, y):
 
 
 def _fit_ridge(X, y):
-    """Ridge används som stabil regularisering."""
     m = RidgeCV(
-        alphas=[0.1, 1.0, 10.0, 100.0],
+        alphas=np.logspace(-3, 3, 25),
         cv=_TSCV,
         fit_intercept=True,
     )
     m.fit(X, y)
+
     coef = m.coef_
     return (
         np.concatenate([[m.intercept_], coef]),
@@ -213,9 +213,10 @@ def _fit_ridge(X, y):
 
 
 def _fit_lasso(X, y):
-    """Lasso används som ett strikt sparsity-test."""
     m = LassoCV(
-        alphas=np.logspace(-7, -3, 30),
+        alphas=None,
+        n_alphas=50,
+        eps=1e-2,
         fit_intercept=True,
         cv=_TSCV,
         max_iter=30000,
@@ -224,10 +225,13 @@ def _fit_lasso(X, y):
         n_jobs=-1,
     )
     m.fit(X, y)
+
     coef = m.coef_
     n_nonzero = int(np.sum(np.abs(coef) > 1e-8))
+
     if n_nonzero == 0:
         print("      WARNING: Lasso selected zero coefficients.")
+
     return (
         np.concatenate([[m.intercept_], coef]),
         {
@@ -239,26 +243,26 @@ def _fit_lasso(X, y):
 
 
 def _fit_elasticnet(X, y):
-    """
-    ElasticNet används som en 50/50-blandning mellan Ridge och Lasso.
-    Det gör modellen lätt att förklara och betydligt snabbare än att söka över
-    många olika l1_ratio-värden.
-    """
     m = ElasticNetCV(
         l1_ratio=[0.50],
-        alphas=np.logspace(-6, -3, 15),
+        alphas=None,
+        n_alphas=50,
+        eps=1e-2,
         fit_intercept=True,
         cv=_TSCV,
-        max_iter=20000,
-        tol=1e-4,
+        max_iter=30000,
+        tol=1e-5,
         random_state=42,
         n_jobs=-1,
     )
     m.fit(X, y)
+
     coef = m.coef_
     n_nonzero = int(np.sum(np.abs(coef) > 1e-8))
+
     if n_nonzero == 0:
         print("      WARNING: ElasticNet selected zero coefficients.")
+
     return (
         np.concatenate([[m.intercept_], coef]),
         {
@@ -2058,7 +2062,7 @@ if __name__ == "__main__":
         fg_path=FG,
         sp500_path=SP500,
         dt_list=[1],
-        reg_list=["ols", "ridge", "lasso", "elasticnet"],
+        reg_list=["ols"],
         data_start="2005-01-01",
         tcost_bps=50.0,
         out_dir="Results",
