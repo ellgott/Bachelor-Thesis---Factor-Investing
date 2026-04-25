@@ -99,41 +99,68 @@ warnings.filterwarnings("ignore", message=".*Could not infer format.*")
 
 # TimeSeriesSplit används för de regulariserade modellerna så att
 # tidsordningen respekteras bättre än med vanlig KFold.
-_TSCV = TimeSeriesSplit(n_splits=5)
+_TSCV = TimeSeriesSplit(n_splits=3)
 
 
 def _fit_ols(X, y):
+    """
+    OLS används som huvudmodell.
+    Den är transparent, snabb och har inga hyperparametrar.
+    """
     m = LinearRegression(fit_intercept=True)
     m.fit(X, y)
-    return (np.concatenate([[m.intercept_], m.coef_]),
-            {'n_nonzero': int(np.sum(m.coef_ != 0))})
+
+    coef = m.coef_
+
+    return (
+        np.concatenate([[m.intercept_], coef]),
+        {
+            "alpha": np.nan,
+            "l1_ratio": np.nan,
+            "n_nonzero": int(np.sum(np.abs(coef) > 1e-8)),
+        },
+    )
 
 
 def _fit_ridge(X, y):
-    m = RidgeCV(alphas=np.logspace(-6, 6, 50), fit_intercept=True, cv=_TSCV)
+    """
+    Ridge används som stabil regularisering.
+    Den krymper koefficienter men tar normalt inte bort faktorer helt.
+    """
+    m = RidgeCV(
+        alphas=[0.01, 0.1, 1.0, 10.0],
+        cv=_TSCV,
+        fit_intercept=True,
+    )
     m.fit(X, y)
-    return (np.concatenate([[m.intercept_], m.coef_]),
-            {'alpha': float(m.alpha_),
-             'n_nonzero': int(np.sum(m.coef_ != 0))})
 
+    coef = m.coef_
 
-def _fit_lasso(X, y):
-    m = LassoCV(fit_intercept=True, cv=_TSCV, max_iter=10000, random_state=42)
-    m.fit(X, y)
-    return (np.concatenate([[m.intercept_], m.coef_]),
-            {'alpha': float(m.alpha_),
-             'n_nonzero': int(np.sum(m.coef_ != 0))})
+    return (
+        np.concatenate([[m.intercept_], coef]),
+        {
+            "alpha": float(m.alpha_),
+            "l1_ratio": 0.0,
+            "n_nonzero": int(np.sum(np.abs(coef) > 1e-8)),
+        },
+    )
 
 
 def _fit_elasticnet(X, y):
+    """
+    ElasticNet används som en blandning mellan Ridge och Lasso.
+    Därför används ett mer neutralt l1_ratio-grid, men alpha hålls relativt lågt
+    för att minska risken att modellen blir intercept-only.
+    """
     m = ElasticNetCV(
-        l1_ratio=[0.01, 0.025, 0.05, 0.10],
-        alphas=np.logspace(-6, -2, 50),
+        l1_ratio=[0.10, 0.20, 0.30, 0.50],
+        alphas=np.logspace(-7, -3, 30),
         fit_intercept=True,
         cv=_TSCV,
         max_iter=30000,
         tol=1e-5,
         random_state=42,
+        n_jobs=-1,
     )
     m.fit(X, y)
 
@@ -146,12 +173,45 @@ def _fit_elasticnet(X, y):
     return (
         np.concatenate([[m.intercept_], coef]),
         {
-            'alpha': float(m.alpha_),
-            'l1_ratio': float(m.l1_ratio_),
-            'n_nonzero': n_nonzero,
-        }
+            "alpha": float(m.alpha_),
+            "l1_ratio": float(m.l1_ratio_),
+            "n_nonzero": n_nonzero,
+        },
     )
 
+
+def _fit_lasso(X, y):
+    """
+    Lasso används som ett strikt sparsity-test.
+    Den kan välja bort många faktorer, men om alla koefficienter blir noll
+    ska det tolkas som att signalen är svag i det fönstret.
+    """
+    m = LassoCV(
+        alphas=np.logspace(-7, -3, 30),
+        fit_intercept=True,
+        cv=_TSCV,
+        max_iter=30000,
+        tol=1e-5,
+        random_state=42,
+        n_jobs=-1,
+    )
+    m.fit(X, y)
+
+    coef = m.coef_
+    n_nonzero = int(np.sum(np.abs(coef) > 1e-8))
+
+    if n_nonzero == 0:
+        print("      WARNING: Lasso selected zero coefficients.")
+
+    return (
+        np.concatenate([[m.intercept_], coef]),
+        {
+            "alpha": float(m.alpha_),
+            "l1_ratio": 1.0,
+            "n_nonzero": n_nonzero,
+        },
+    )
+    
 REGRESSORS = {
     'ols': _fit_ols,
     'ridge': _fit_ridge,
