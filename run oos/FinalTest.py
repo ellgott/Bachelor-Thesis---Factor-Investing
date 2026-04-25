@@ -127,18 +127,18 @@ def _fit_lasso(X, y):
 
 def _fit_elasticnet(X, y):
     m = ElasticNetCV(
-        l1_ratio=[0.1, 0.3, 0.5, 0.7, 0.9],
-        alphas=np.logspace(-4, 1, 30),
+        l1_ratio=[0.01, 0.05, 0.1, 0.2],
+        alphas=np.logspace(-6, 0, 50),
         fit_intercept=True,
         cv=_TSCV,
-        max_iter=5000,
+        max_iter=10000,
         random_state=42,
     )
     m.fit(X, y)
     return (np.concatenate([[m.intercept_], m.coef_]),
             {'alpha': float(m.alpha_),
              'l1_ratio': float(m.l1_ratio_),
-             'n_nonzero': int(np.sum(m.coef_ != 0))})
+             'n_nonzero': int(np.sum(np.abs(m.coef_) > 1e-8))})
 
 
 REGRESSORS = {
