@@ -52,22 +52,25 @@ alla regressionsmodeller varje månad. Det minskar beräkningstiden jämfört me
 att göra full modellrefit varje månad.
 
 Fyra regressionsmodeller används. OLS används som huvudmodell eftersom den är
-transparent, snabb och direkt motsvarar en linjär faktormodell. Ridge används
-som L2-regulariserad modell och fungerar som ett stabilt shrinkage-test.
-Lasso används som L1-regulariserad modell och kan därför välja bort faktorer
-helt. ElasticNet används som en kombination av Ridge och Lasso med
-l1_ratio=0.5, vilket innebär att L1- och L2-regularisering viktas lika.
-De regulariserade modellerna använder TimeSeriesSplit i stället för vanlig
-KFold, eftersom observationerna har en tidsordning och hyperparametrarna
-bör väljas utan att tidsstrukturen bryts.
+transparent, snabb och direkt motsvarar en linjär faktormodell. 
+Ridge, Lasso och ElasticNet används som tre olika former av regulariserad
+linjär regression. Syftet är inte att hitta en enda optimalt trimmad
+maskininlärningsmodell, utan att jämföra hur olika typer av regularisering
+påverkar prediktioner och portföljresultat i en faktorinvesteringsmodell.
+OLS används som oregulariserad jämförelsemodell. Ridge använder L2-
+regularisering, Lasso använder L1-regularisering och ElasticNet används som
+en transparent 50/50-blandning av L1- och L2-regularisering med
+l1_ratio=0.5.
 
-Ridge, Lasso och ElasticNet använder mer standardiserade logaritmiska grids
-för regulariseringsparametern alpha. Ridge använder ett brett grid från
-10^-3 till 10^3. Lasso använder ett grid från 10^-6 till 10^-2. ElasticNet
-använder också ett grid från 10^-6 till 10^-2 med fast l1_ratio=0.5.
-Det gör regressionsjämförelsen enklare att förklara: OLS har ingen
-regularisering, Ridge har L2, Lasso har L1 och ElasticNet är en 50/50-blandning
-av L1 och L2.
+De regulariserade modellerna använder TimeSeriesSplit i stället för vanlig
+KFold, eftersom observationerna har en tidsordning och hyperparametrarna bör
+väljas utan att tidsstrukturen bryts. Ridge skattas med alpha-värdena
+0.1, 1, 10 och 100. Lasso skattas över ett logaritmiskt alpha-grid från
+10^-7 till 10^-3. ElasticNet skattas över ett logaritmiskt alpha-grid från
+10^-6 till 10^-3 med fast l1_ratio=0.5.
+
+Dessa gridar är avsiktligt anpassade till att målvariabeln är månatlig
+aktieavkastning i decimalform och att signal-brus-kvoten i sådan data är låg.
 
 Makro- och sentimentinteraktioner hanteras försiktigare än i den tidigare
 versionen. Aktiefaktorer standardiseras tvärsnittligt per månad, medan
