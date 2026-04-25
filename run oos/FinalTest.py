@@ -2054,7 +2054,7 @@ if __name__ == "__main__":
         fg_path=FG,
         sp500_path=SP500,
         dt_list=[1],                         # dt=1 ger renast backtest
-        reg_list=['ols', 'elasticnet'],      # OLS som basmodell, ElasticNet som regulariserad modell
+        reg_list=['ols', 'ridge', 'lasso', 'elasticnet'],      # OLS som basmodell, ElasticNet som regulariserad modell
         data_start='2005-01-01',
         tcost_bps=50.0,
         out_dir='Results',
