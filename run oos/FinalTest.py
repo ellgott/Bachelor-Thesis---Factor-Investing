@@ -51,9 +51,15 @@ from sklearn.model_selection import TimeSeriesSplit
 warnings.filterwarnings("ignore", category=ConvergenceWarning)
 warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", category=DeprecationWarning)
+try:
+    from pandas.errors import PerformanceWarning
+    warnings.filterwarnings("ignore", category=PerformanceWarning)
+except ImportError:
+    pass
 warnings.filterwarnings("ignore", message=".*invalid value encountered.*")
 warnings.filterwarnings("ignore", message=".*divide by zero.*")
 warnings.filterwarnings("ignore", message=".*Mean of empty slice.*")
+warnings.filterwarnings("ignore", message=".*Could not infer format.*")
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -530,19 +536,27 @@ def build_interactions_on_window(panel, base_factors, signals, train_end_date):
 
     Returns (panel, list_of_new_interaction_columns).
     """
+    # Build interaction columns into a dict first, then concat them onto
+    # the panel in a single operation. The previous version assigned each
+    # interaction one at a time with `panel[name] = ...`, which forces
+    # pandas to insert each column individually and triggers the
+    # "DataFrame is highly fragmented" PerformanceWarning. Building 200
+    # columns this way is also genuinely 5-10× slower than batched
+    # concat, so this is both a cosmetic and a real performance fix.
     interaction_cols = []
-    fac_z_cols = {}
+    fac_z_data = {}
 
     for fac in base_factors:
         if fac not in panel.columns:
             continue
-        fac_z = f'_fz_{fac}'
         grouped = panel.groupby('date')[fac]
-        panel[fac_z] = (panel[fac] - grouped.transform('mean')) / grouped.transform('std')
-        panel[fac_z] = panel[fac_z].replace([np.inf, -np.inf], np.nan).fillna(0)
-        fac_z_cols[fac] = fac_z
+        zc = (panel[fac] - grouped.transform('mean')) / grouped.transform('std')
+        zc = zc.replace([np.inf, -np.inf], np.nan).fillna(0)
+        fac_z_data[fac] = zc.values
 
     train_mask = panel['date'] < train_end_date
+    new_cols = {}
+
     for signal in signals:
         if signal not in panel.columns:
             continue
@@ -552,18 +566,18 @@ def build_interactions_on_window(panel, base_factors, signals, train_end_date):
         if ts_std < 1e-10 or pd.isna(ts_std):
             continue
 
-        sig_std = f'_ss_{signal}'
-        panel[sig_std] = (panel[signal] - ts_mean) / ts_std
-        panel[sig_std] = panel[sig_std].fillna(0)
+        sig_std = ((panel[signal] - ts_mean) / ts_std).fillna(0).values
 
-        for fac, fac_z in fac_z_cols.items():
+        for fac, fac_z_arr in fac_z_data.items():
             name = f'{signal}_x_{fac}'
-            panel[name] = panel[sig_std] * panel[fac_z]
+            new_cols[name] = sig_std * fac_z_arr
             interaction_cols.append(name)
 
-        panel.drop(columns=[sig_std], inplace=True)
+    if new_cols:
+        # Single concat avoids fragmentation
+        new_df = pd.DataFrame(new_cols, index=panel.index)
+        panel = pd.concat([panel, new_df], axis=1)
 
-    panel.drop(columns=list(fac_z_cols.values()), inplace=True, errors='ignore')
     return panel, interaction_cols
 
 
@@ -1472,10 +1486,20 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
     else:
         print("  RF series: not available — Sharpe will use raw return / vol")
 
+    # Six configurations form a 3×2 design (specification × factor representation).
+    # The three specifications let us decompose where predictive power lives:
+    #   - base only           → main effects only, no regime dependence
+    #   - interactions only   → predictive power must be regime-dependent
+    #   - base + interactions → both contribute; interactions add to main effects
+    # Comparing all three within the same factor representation (raw vs. grouped)
+    # lets us answer the substantive question "are factor effects direct,
+    # regime-dependent, or both?" — which the previous 4-config setup couldn't.
     configs = {
         'raw_22':                       raw_available,
+        'raw_interactions_only':        None,  # built per window
         'raw_plus_interactions':        None,  # built per window
         'grouped_8':                    grp_cols,
+        'grouped_interactions_only':    None,  # built per window
         'grouped_plus_interactions':    None,  # built per window
     }
 
@@ -1522,22 +1546,26 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
         windowed_grp_int, grp_int_cols = build_interactions_on_window(
             windowed_grp.copy(), grp_cols, INTERACT_SIGNALS, train_end_date)
 
-        # Interaction configs now include the base factors AS WELL AS the
-        # interaction terms — this is what "main effects + interactions"
-        # actually means in a regression. The previous version fed only the
-        # interaction columns into the regression, which forced the model to
-        # explain returns purely through regime-dependent effects with no
-        # direct factor exposure. That made the comparison "raw vs raw+inter"
-        # unfair: the two specifications didn't even share variables. Now
-        # raw_plus_interactions is a strict superset of raw_22, so any
-        # outperformance can be attributed to the interaction terms.
+        # Six configs in a 3×2 design (specification × factor representation).
+        # For each factor representation (raw or grouped), we test three
+        # specifications:
+        #   1. base only           — direct factor effects, no regime dependence
+        #   2. interactions only   — regime-dependent effects only, no direct loadings
+        #   3. base + interactions — both, strict superset of (1)
+        # The three-way comparison answers a substantive question that the
+        # previous 4-config setup couldn't: are factor effects direct,
+        # regime-dependent, or both? If (3) ≈ (1) the interactions add
+        # nothing; if (2) ≈ (3) the main effects add nothing on top of
+        # interactions; if (3) > both the two contribute jointly.
+        # Note that the panel for "_only" and "_plus" is the same DataFrame
+        # (the one with interaction columns) — only the feature list differs.
         window_configs = {
-            'raw_22':                       (windowed_raw, raw_available),
-            'raw_plus_interactions':        (windowed_raw_int,
-                                              raw_available + raw_int_cols),
-            'grouped_8':                    (windowed_grp, grp_cols),
-            'grouped_plus_interactions':    (windowed_grp_int,
-                                              grp_cols + grp_int_cols),
+            'raw_22':                       (windowed_raw,     raw_available),
+            'raw_interactions_only':        (windowed_raw_int, raw_int_cols),
+            'raw_plus_interactions':        (windowed_raw_int, raw_available + raw_int_cols),
+            'grouped_8':                    (windowed_grp,     grp_cols),
+            'grouped_interactions_only':    (windowed_grp_int, grp_int_cols),
+            'grouped_plus_interactions':    (windowed_grp_int, grp_cols + grp_int_cols),
         }
 
         for dt in dt_list:
