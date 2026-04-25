@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 
 def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name, layers=None):
 
-    mlflow.set_tracking_uri("sqlite:///C:/Users/eliza/Desktop/Kandidatarbetet/Tests/mlflow.db")
+    mlflow.set_tracking_uri("sqlite:///mlflow.db")
 
     reg_name = reg.value
 
@@ -61,12 +61,13 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
 
         for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
             mlflow.log_metric(test, result)
-
+    print(reg_name, dt, parameter_name)
     print("Added in mlflow")
 
     print(np.corrcoef(predicted_return, true_return))
+    print(f'Coeffs: {Model.coef_}')
    
-    #plt.plot(np.arange(len(true_return)), true_return, label='True')
-    #plt.plot(np.arange(len(true_return)), predicted_return, label='Predicted')
-    #plt.legend()
-    #plt.show()
+    plt.plot(np.arange(len(true_return)), true_return, label='True')
+    plt.plot(np.arange(len(true_return)), predicted_return, label='Predicted')
+    plt.legend()
+    plt.show()
