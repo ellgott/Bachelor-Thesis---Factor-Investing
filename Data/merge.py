@@ -12,7 +12,7 @@ df_compustat = pd.read_parquet(compustat_file)
 df_crsp = pd.read_parquet(crsp_file)
 
 # Lagga compustat-data
-
+df_compustat = df_compustat.drop_duplicates(subset=['datadate', 'cusip'], keep='first')
 
 df_compustat["datadate"] = pd.to_datetime(df_compustat["datadate"])
 
@@ -31,6 +31,9 @@ df_compustat = df_expanded.drop(columns="offset") # Ta bort hjälpkolumn
 
 
 # Ändra crsp-date till datumobjekt, enbart månader
+
+df_crsp.drop_duplicates(subset=['date', 'NCUSIP'], keep='first', inplace=True)
+
 df_crsp["date"] = pd.to_datetime(df_crsp["date"])
 df_crsp["date"] = df_crsp["date"].dt.to_period('M')
 
@@ -46,6 +49,7 @@ df_merged = df_crsp.merge(
     right_on=["datadate", "cusip"],
     how="inner"
 )
+
 
 
 print(df_compustat.head())

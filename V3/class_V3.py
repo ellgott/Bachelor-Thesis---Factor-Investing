@@ -22,6 +22,7 @@ class FactorInvestingModel():
         file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb.parquet"
 
         self.df = pd.read_parquet(file).copy() # Kopierar df för att inte ändra originalet
+        self.df.drop_duplicates(subset=['date', 'PERMNO'], keep='first', inplace=True) # Testar att rensa bort alla felaktiga rader - kanske är keep first naivt
 
         #print("Loaded raw shape:", self.df.shape)
         #print(self.df.head())
@@ -65,31 +66,6 @@ class FactorInvestingModel():
         end = pd.to_datetime(time_span[1])
 
         self.time_span = [(start.year, start.month), (end.year, end.month)] # Välj tidsspann
-
-        # Testar att lägga till medelutveckling av alla företag
-        self.df['PRC_ahead'] = self.df.groupby(self.id_col)['PRC'].shift(-self.dt) # Denna rad intressant
-
-        # beräkna avkastning
-        self.df["Return_ahead"] = (
-            self.df.groupby(self.id_col)["ret_monthly"]
-            .transform(lambda x: (1 + x)
-            .rolling(self.dt)
-            .apply(np.prod, raw=True)
-            .shift(-self.dt) - 1)
-            )
-
-        # ta bort rader där vi saknar framtida värde
-        self.df = self.df.dropna(subset=['Return_ahead'])
-
-        # medel per datum
-        self.df['Mean_return_ahead'] = self.df.groupby('date')['Return_ahead'].transform('mean')
-
-        self.df['Excess_return'] = self.df['Return_ahead'] - self.df['Mean_return_ahead']
-
-        lower_bound = np.percentile(self.df['Excess_return'], 1)  # Omformaterar högstavärdena av datan för att minska outliers
-        upper_bound = np.percentile(self.df['Excess_return'], 99)
-#
-        self.df["Excess_return"] = self.df["Excess_return"].clip(lower=lower_bound, upper=upper_bound)
 
 
     def _convertToFloat(self,d):
@@ -145,7 +121,36 @@ class FactorInvestingModel():
         num_months = (end_date.to_period('M') - start_date.to_period('M')).n
         
 
-        df_filtered = self.df[(self.df[self.date_col] >= start_date) &(self.df[self.date_col] <= end_date)]
+        df_filtered = self.df[(self.df[self.date_col] >= start_date) &(self.df[self.date_col] <= end_date)] # Ny df med rätt datum
+
+        # Testar att lägga till medelutveckling av alla företag
+        df_filtered['PRC_ahead'] = df_filtered.groupby(self.id_col)['PRC'].shift(-self.dt) # Denna rad intressant
+
+        # beräkna avkastning
+        df_filtered["Return_ahead"] = (
+            df_filtered.groupby(self.id_col)["ret_monthly"]
+            .transform(lambda x: (1 + x)
+            .rolling(self.dt)
+            .apply(np.prod, raw=True)
+            .shift(-self.dt) - 1)
+            )
+
+        # ta bort rader där vi saknar framtida värde
+        df_filtered = df_filtered.dropna(subset=['Return_ahead'])
+
+        # medel per datum
+        df_filtered['Mean_return_ahead'] = df_filtered.groupby(self.date_col)['Return_ahead'].transform('mean')
+
+        #print(df_filtered[['Mean_return_ahead', 'Return_ahead', self.date_col, self.id_col]][:50])
+
+        df_filtered['Excess_return'] = df_filtered['Return_ahead'] - df_filtered['Mean_return_ahead']
+
+        lower_bound = np.percentile(df_filtered['Excess_return'], 1)  # Omformaterar högstavärdena av datan för att minska outliers
+        upper_bound = np.percentile(df_filtered['Excess_return'], 99)
+
+        df_filtered["Excess_return"] = df_filtered["Excess_return"].clip(lower=lower_bound, upper=upper_bound)
+
+        print(f'Mean of excess return: {np.sum(df_filtered["Excess_return"])/len(df_filtered["Excess_return"])}')
 
         if test == False:
             print("time_span:", self.time_span)
@@ -175,7 +180,7 @@ class FactorInvestingModel():
             X_list = [self._convertToFloat(getattr(row, p)) for p in self.parameters]
             n += 1
 
-            if (all(isinstance(x, float) for x in X_list) and (n-1)%limit == 0):
+            if all(isinstance(x, float) for x in X_list):
                 y_e = self._convertToFloat(getattr(row, 'Excess_return'))
                 y_r = self._convertToFloat(getattr(row, 'Return_ahead'))
                 y_p = self._convertToFloat(getattr(row, 'PRC'))
@@ -219,6 +224,7 @@ class FactorInvestingModel():
                     print(f'Failures in {p}: {round(val/len(df_filtered)*100, 0)}%')
             print(f'X shape: {self.float_X.shape}')
             print(f'y shape: {self.float_y.shape}')
+            print(f'Mean of excess y: {np.sum(self.float_y)/len(self.float_y)}')
 
 
                  
