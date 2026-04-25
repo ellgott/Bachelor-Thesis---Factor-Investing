@@ -1,55 +1,135 @@
 """
+Den här filen samlar hela slutmodellen som används i arbetet. Tidigare låg
+delar av koden utspridda i flera filer, men här finns datainläsning,
+faktorkonstruktion, modellskattning, portföljtest, alfatest och slutliga
+resultat i en sammanhängande kodfil. Syftet är att göra körningen lättare
+att följa, reproducera och försvara i uppsatsen.
 
-Den här filen samlar det som tidigare låg i expanding_oos.py,
-factor_analysis.py och FinalTest.py. Målet är att ha en tydligare och mer
-sammanhängande version av modellen som faktiskt används i sluttestet.
+Datan byggs som en aktie-månad-panel från CRSP och Compustat, med
+kompletterande makrodata, sentimentdata och en officiell S&P 500-serie.
+CRSP används för aktieavkastningar, priser, börsvärde, volym och
+likviditetsmått. Compustat används för fundamentala variabler som
+bokfört eget kapital, lönsamhet, tillväxt, skuldsättning och kassaflöde.
+Compustat-data fördröjs med tre månader för att minska risken att modellen
+använder information som inte hade varit tillgänglig vid prediktionstillfället.
 
-Filen bygger först en aktie-månad-panel från CRSP, Compustat, makrodata,
-sentimentdata och S&P 500. Därefter skapas både enskilda faktorer och
-grupperade faktorer. Modellen tränas sedan med ett expanderande
-out-of-sample-upplägg där varje live-period bara använder information som
-fanns tillgänglig före prediktionsmånaden.
+En viktig ändring är att det empiriska aktieuniversumet inte behandlas som
+ett strikt punkt-i-tid S&P 500-universum. Eftersom portföljerna i praktiken
+byggs från ett filtrerat CRSP/Compustat-universum konstrueras därför en egen
+marknadsproxy. Denna marknadsproxy beräknas som en lika viktad månadsavkastning
+för de aktier som finns i det aktuella universumet. Den används vid beräkning
+av MARKNADSRISK och FORETAGSRISK, det vill säga beta och idiosynkratisk risk.
+Det gör riskmåtten mer konsekventa med det faktiska investeringsuniversumet.
+Den officiella S&P 500-serien behålls däremot som extern benchmark och används
+för jämförelse i slutplottarna, inte som marknadsavkastning i själva
+faktorkonstruktionen.
 
-Den viktigaste metodändringen är att huvudtestet nu bara använder dt=1.
-Det gör att prediktionen, portföljkonstruktionen och avkastningsmätningen
-alla sker på samma månatliga horisont. Längre horisonter kräver en annan
-holding-period-backtest och används därför inte i huvudresultaten.
+Koden sparar även den egna marknadsproxyn som en CSV-fil:
+Data/equal_weighted_crsp_compustat_universe.csv. Den filen innehåller bland
+annat månadsavkastningen för det lika viktade universumet, ett indexvärde som
+startar på 100 och antalet aktier i universumet varje månad. Detta gör det
+möjligt att kontrollera att marknadsproxyn faktiskt motsvarar det universum
+som används i portföljtestet.
 
-Regulariserade modeller använder TimeSeriesSplit i stället för vanlig KFold.
-Det är viktigt eftersom observationerna har en tidsordning. Datan sorteras
-dessutom efter datum innan modellen tränas, så att splitten i större grad
-följer tiden och inte bara ordningen i panelen.
+Huvudtestet använder endast dt=1. Det betyder att modellen predikterar
+nästa månads aktieavkastning. Detta är en viktig metodändring eftersom
+prediktionshorisonten då matchar portföljutvärderingen. Tidigare längre
+horisonter, som dt=3, dt=6 och dt=12, kräver egentligen ett separat
+holding-period-backtest för att avkastningarna ska kunna tolkas korrekt.
+Därför används dt=1 som huvudspecifikation i denna version.
 
-Makro- och sentimentvariabler standardiseras över tid med hjälp av
-träningsperioden. Den gamla versionen standardiserade dem tvärsnittligt per
-månad, vilket gjorde att till exempel VIX fick noll variation inom månaden.
-Då blev flera interaktioner i praktiken tomma. Den här versionen rättar det.
+Modellen tränas med ett expanderande out-of-sample-upplägg. För varje
+testfönster används bara historisk information som ligger före live-perioden.
+Live-perioden används sedan för att skapa prediktioner och portföljer.
+Detta gör att testet bättre efterliknar en verklig investeringssituation,
+där framtida data inte är känd när modellen skattas.
 
-Interaktionsmodellerna är också uppdelade tydligare. För både råa och
-grupperade faktorer testas tre varianter: bara huvudfaktorer, bara
-interaktioner och huvudfaktorer plus interaktioner. På så sätt går det att se
-om prediktionskraften kommer från faktorerna direkt, från regimberoende
-effekter eller från båda.
+Modellens refit-frekvens och portföljens ombalanseringsfrekvens är separerade.
+Modellen skattas om var tredje månad, medan portföljerna ombalanseras varje
+månad. Detta gör att portföljerna bättre matchar dt=1, eftersom prediktionen
+gäller nästa månads avkastning, samtidigt som koden inte behöver skatta om
+alla regressionsmodeller varje månad. Det minskar beräkningstiden jämfört med
+att göra full modellrefit varje månad.
 
-Portföljdelen har också ändrats. Portföljerna väljs nu som procentandelar av
-månadens aktieuniversum i stället för fasta antal aktier. 5%-portföljerna är
-borttagna eftersom de blir väldigt koncentrerade och lättare påverkas av
-enskilda aktier. Huvudvarianterna är därför 10% och 20%, både long-only och
-long/short.
+Fyra regressionsmodeller används. OLS används som huvudmodell eftersom den är
+transparent, snabb och direkt motsvarar en linjär faktormodell. Ridge används
+som L2-regulariserad modell och fungerar som ett stabilt shrinkage-test.
+Lasso används som L1-regulariserad modell och kan därför välja bort faktorer
+helt. ElasticNet används som en kombination av Ridge och Lasso med
+l1_ratio=0.5, vilket innebär att L1- och L2-regularisering viktas lika.
+De regulariserade modellerna använder TimeSeriesSplit i stället för vanlig
+KFold, eftersom observationerna har en tidsordning och hyperparametrarna
+bör väljas utan att tidsstrukturen bryts.
 
-Transaktionskostnader räknas med vid varje ombalansering. Resultaten sparas
-både brutto och netto, vilket gör det lättare att se hur mycket av
-avkastningen som överlever efter kostnader.
+Ridge, Lasso och ElasticNet använder mer standardiserade logaritmiska grids
+för regulariseringsparametern alpha. Ridge använder ett brett grid från
+10^-3 till 10^3. Lasso använder ett grid från 10^-6 till 10^-2. ElasticNet
+använder också ett grid från 10^-6 till 10^-2 med fast l1_ratio=0.5.
+Det gör regressionsjämförelsen enklare att förklara: OLS har ingen
+regularisering, Ridge har L2, Lasso har L1 och ElasticNet är en 50/50-blandning
+av L1 och L2.
 
-Fama-French-alfa beräknas bara med en officiell faktorfil. Den gamla
-egenkonstruerade FF-faktorn används inte längre. Koden kontrollerar också om
-FF-filen är i procent eller decimalform och hanterar riskfri ränta olika för
-long-only och long/short.
+Makro- och sentimentinteraktioner hanteras försiktigare än i den tidigare
+versionen. Aktiefaktorer standardiseras tvärsnittligt per månad, medan
+makro- och sentimentvariabler standardiseras över tid med hjälp av
+träningsperioden. Detta är viktigt eftersom variabler som VIX, VVIX,
+kreditspreadar och räntespreadar är gemensamma för alla aktier under samma
+månad. Om de standardiseras tvärsnittligt inom månaden försvinner deras
+variation. Den här versionen undviker det problemet.
 
-Sammanfattningsvis är den här versionen tänkt att vara mer försiktig och
-lättare att försvara: färre horisonter, tydligare
-modelljämförelser, transaktionskostnader och bättre hantering av
-makrointeraktioner.
+Interaktionsmodellerna har förenklats. Interaction-only-modellerna har tagits
+bort från huvudanalysen. Det beror på att interaktionstermer normalt är mest
+tolkningsbara tillsammans med sina huvudeffekter. I denna version testas därför
+fyra konfigurationer: raw_22, raw_plus_interactions, grouped_8 och
+grouped_plus_interactions. raw_22 använder de enskilda faktorerna, grouped_8
+använder faktorgrupper, och plus_interactions-varianterna lägger till
+makro- och sentimentinteraktioner ovanpå huvudfaktorerna. Detta följer en mer
+naturlig hierarkisk modellstruktur där huvudfaktorer fångar genomsnittliga
+faktoreffekter och interaktioner fångar hur effekterna varierar med
+marknadsregimer.
+
+Portföljerna byggs som procentandelar av det aktuella aktieuniversumet i varje
+månad. Huvudvarianterna är 20% och 10%, både som long-only och long/short.
+5%-portföljer används inte eftersom de blir mer koncentrerade och lättare kan
+drivas av enskilda aktier. Long-only-portföljerna väljer aktier med högst
+predikterad avkastning. Long/short-portföljerna går lång de högst rankade
+aktierna och kort de lägst rankade aktierna.
+
+Transaktionskostnader inkluderas vid varje ombalansering. Resultaten sparas
+både brutto och netto. Nettoresultaten är viktigast för slutsatserna eftersom
+de visar hur mycket av avkastningen som finns kvar efter kostnader. Detta är
+särskilt viktigt eftersom modeller med interaktioner ofta kan skapa högre
+omsättning i portföljen, vilket gör att de kan se bättre ut brutto men svagare
+ut netto.
+
+Alfatesterna görs med en officiell Fama-French-fil. Koden kontrollerar om
+Fama-French-faktorerna är angivna i procent eller decimalform och konverterar
+vid behov. Long-only-portföljer utvärderas som excess return genom att dra av
+riskfri ränta, medan long/short-portföljer behandlas som självfinansierande
+strategier där riskfri ränta inte dras av på samma sätt. Det huvudsakliga
+alfamåttet hämtas från FF5 plus momentum.
+
+I slutet sparas huvudresultaten i Results/final_results.csv. Varje rad i den
+filen motsvarar en strategi-version, alltså en viss kombination av fönster,
+konfiguration, regression, portföljtyp och dt. Resultatfilen innehåller bland
+annat brutto- och nettoavkastning, Sharpekvot, volatilitet, drawdown,
+hit rate, informationskoefficient, alfa, t-statistik, p-värden, omsättning
+och de viktigaste faktorerna enligt modellens koefficienter.
+
+Koden producerar också två jämförelseplottar mot officiell S&P 500. Den första
+visar genomsnittlig nettoavkastning för long-only-portföljer per konfiguration
+jämfört med S&P 500. Den andra visar motsvarande jämförelse för long/short.
+S&P 500 används här bara som extern benchmark. Long/short-jämförelsen ska
+tolkas försiktigt eftersom en long/short-portfölj inte är direkt jämförbar
+med ett long-only-index, men grafen ger ändå en tydlig referenspunkt.
+
+Sammanfattningsvis är denna version av koden mer försiktig och lättare att
+försvara än tidigare versioner. Den använder en marknadsproxy som matchar
+det faktiska aktieuniversumet, fokuserar på dt=1, skiljer mellan modellrefit
+och portföljombalansering, tar hänsyn till transaktionskostnader, använder
+tydligare regressionsmodeller och tar bort interaction-only-specifikationer.
+Målet är därför inte att maximera en enskild toppstrategi, utan att jämföra
+fördefinierade faktormodeller på ett mer robust och transparent sätt.
 """
 
 from __future__ import annotations
@@ -111,14 +191,19 @@ def _fit_ols(X, y):
 
 
 def _fit_ridge(X, y):
-    """Ridge används som stabil regularisering."""
+    """
+    Ridge används som standard L2-regulariserad linjär regression.
+    Alpha väljs med tidsordnad korsvalidering över ett logaritmiskt grid.
+    """
     m = RidgeCV(
-        alphas=[0.1, 1.0, 10.0, 100.0],
+        alphas=np.logspace(-3, 3, 13),
         cv=_TSCV,
         fit_intercept=True,
     )
     m.fit(X, y)
+
     coef = m.coef_
+
     return (
         np.concatenate([[m.intercept_], coef]),
         {
@@ -130,9 +215,14 @@ def _fit_ridge(X, y):
 
 
 def _fit_lasso(X, y):
-    """Lasso används som ett strikt sparsity-test."""
+    """
+    Lasso används som standard L1-regulariserad linjär regression.
+    Alpha väljs med tidsordnad korsvalidering över ett logaritmiskt grid.
+    Modellen kan sätta koefficienter exakt till noll och fungerar därför
+    som ett sparsity-test.
+    """
     m = LassoCV(
-        alphas=np.logspace(-7, -3, 30),
+        alphas=np.logspace(-6, -2, 30),
         fit_intercept=True,
         cv=_TSCV,
         max_iter=30000,
@@ -141,10 +231,13 @@ def _fit_lasso(X, y):
         n_jobs=-1,
     )
     m.fit(X, y)
+
     coef = m.coef_
     n_nonzero = int(np.sum(np.abs(coef) > 1e-8))
+
     if n_nonzero == 0:
         print("      WARNING: Lasso selected zero coefficients.")
+
     return (
         np.concatenate([[m.intercept_], coef]),
         {
@@ -157,25 +250,29 @@ def _fit_lasso(X, y):
 
 def _fit_elasticnet(X, y):
     """
-    ElasticNet används som en 50/50-blandning mellan Ridge och Lasso.
-    Det gör modellen lätt att förklara och betydligt snabbare än att söka över
-    många olika l1_ratio-värden.
+    ElasticNet används som standardblandning mellan Ridge och Lasso.
+    l1_ratio=0.5 ger lika vikt åt L1- och L2-regularisering, vilket gör
+    modellen lätt att tolka som en mittpunkt mellan Ridge och Lasso.
+    Alpha väljs med tidsordnad korsvalidering över samma grid som Lasso.
     """
     m = ElasticNetCV(
         l1_ratio=[0.50],
-        alphas=np.logspace(-6, -3, 15),
+        alphas=np.logspace(-6, -2, 30),
         fit_intercept=True,
         cv=_TSCV,
-        max_iter=20000,
-        tol=1e-4,
+        max_iter=30000,
+        tol=1e-5,
         random_state=42,
         n_jobs=-1,
     )
     m.fit(X, y)
+
     coef = m.coef_
     n_nonzero = int(np.sum(np.abs(coef) > 1e-8))
+
     if n_nonzero == 0:
         print("      WARNING: ElasticNet selected zero coefficients.")
+
     return (
         np.concatenate([[m.intercept_], coef]),
         {
@@ -1664,12 +1761,13 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
     else:
         print("  RF series: not available — Sharpe will use raw return / vol")
 
+    # Fyra huvudspecifikationer används.
+    # Interaction-only tas bort eftersom interaktioner normalt bör tolkas
+    # tillsammans med sina huvudfaktorer.
     configs = {
         "raw_22": raw_available,
-        "raw_interactions_only": None,
         "raw_plus_interactions": None,
         "grouped_8": grp_cols,
-        "grouped_interactions_only": None,
         "grouped_plus_interactions": None,
     }
 
@@ -1721,10 +1819,8 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
 
         window_configs = {
             "raw_22": (windowed_raw, raw_available),
-            "raw_interactions_only": (windowed_raw_int, raw_int_cols),
             "raw_plus_interactions": (windowed_raw_int, raw_available + raw_int_cols),
             "grouped_8": (windowed_grp, grp_cols),
-            "grouped_interactions_only": (windowed_grp_int, grp_int_cols),
             "grouped_plus_interactions": (windowed_grp_int, grp_cols + grp_int_cols),
         }
 
@@ -1854,10 +1950,8 @@ if __name__ == "__main__":
         fg_path=FG,
         sp500_path=SP500,
         dt_list=[1],
-        reg_list=["ols"],
+        reg_list=["ols", "ridge", "lasso", "elasticnet"],
         data_start="2005-01-01",
         tcost_bps=50.0,
         out_dir="Results",
     )
-
-
