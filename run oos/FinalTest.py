@@ -191,15 +191,14 @@ def _fit_ols(X, y):
 
 
 def _fit_ridge(X, y):
+    """Ridge används som stabil regularisering."""
     m = RidgeCV(
         alphas=[0.1, 1.0, 10.0, 100.0],
         cv=_TSCV,
         fit_intercept=True,
     )
     m.fit(X, y)
-
     coef = m.coef_
-
     return (
         np.concatenate([[m.intercept_], coef]),
         {
@@ -211,6 +210,7 @@ def _fit_ridge(X, y):
 
 
 def _fit_lasso(X, y):
+    """Lasso används som ett strikt sparsity-test."""
     m = LassoCV(
         alphas=np.logspace(-7, -3, 30),
         fit_intercept=True,
@@ -221,13 +221,10 @@ def _fit_lasso(X, y):
         n_jobs=-1,
     )
     m.fit(X, y)
-
     coef = m.coef_
     n_nonzero = int(np.sum(np.abs(coef) > 1e-8))
-
     if n_nonzero == 0:
         print("      WARNING: Lasso selected zero coefficients.")
-
     return (
         np.concatenate([[m.intercept_], coef]),
         {
@@ -239,6 +236,11 @@ def _fit_lasso(X, y):
 
 
 def _fit_elasticnet(X, y):
+    """
+    ElasticNet används som en 50/50-blandning mellan Ridge och Lasso.
+    Det gör modellen lätt att förklara och betydligt snabbare än att söka över
+    många olika l1_ratio-värden.
+    """
     m = ElasticNetCV(
         l1_ratio=[0.50],
         alphas=np.logspace(-6, -3, 15),
@@ -250,13 +252,10 @@ def _fit_elasticnet(X, y):
         n_jobs=-1,
     )
     m.fit(X, y)
-
     coef = m.coef_
     n_nonzero = int(np.sum(np.abs(coef) > 1e-8))
-
     if n_nonzero == 0:
         print("      WARNING: ElasticNet selected zero coefficients.")
-
     return (
         np.concatenate([[m.intercept_], coef]),
         {
@@ -513,10 +512,43 @@ def build_panel(crsp_path, compustat_path,
     }
 
     available = {k: v for k, v in FIELDS.items() if k in comp.columns}
-    comp = comp[["cusip8", "datadate"] + list(available.keys())].rename(columns=available)
+
+    # fyearq/fqtr används bara för att göra om oancfy från year-to-date
+    # till kvartalsvis kassaflöde. Om de inte finns används kalenderår som reserv.
+    meta_cols = [c for c in ["fyearq", "fqtr"] if c in comp.columns]
+    comp = comp[["cusip8", "datadate"] + meta_cols + list(available.keys())].rename(columns=available)
 
     for c in comp.columns[2:]:
         comp[c] = pd.to_numeric(comp[c], errors="coerce")
+
+    if "oper_cashflow" in comp.columns and "oancfy" in available:
+        # oancfy i Compustat är normalt year-to-date. För CFP vill vi ha ett
+        # kvartalsvis kassaflöde, annars blir Q4 automatiskt större än Q1-Q3.
+        comp = comp.sort_values(["cusip8", "datadate"]).copy()
+        comp["oper_cashflow_ytd"] = comp["oper_cashflow"]
+
+        if {"fyearq", "fqtr"}.issubset(comp.columns):
+            prev_ytd = comp.groupby(["cusip8", "fyearq"])["oper_cashflow_ytd"].shift(1)
+            first_quarter = comp["fqtr"].fillna(1).round().eq(1)
+            comp["oper_cashflow"] = np.where(
+                first_quarter,
+                comp["oper_cashflow_ytd"],
+                comp["oper_cashflow_ytd"] - prev_ytd,
+            )
+        else:
+            comp["_cashflow_year"] = comp["datadate"].dt.year
+            prev_ytd = comp.groupby(["cusip8", "_cashflow_year"])["oper_cashflow_ytd"].shift(1)
+            first_obs_in_year = comp.groupby(["cusip8", "_cashflow_year"]).cumcount().eq(0)
+            comp["oper_cashflow"] = np.where(
+                first_obs_in_year,
+                comp["oper_cashflow_ytd"],
+                comp["oper_cashflow_ytd"] - prev_ytd,
+            )
+            comp.drop(columns=["_cashflow_year"], inplace=True)
+
+        comp["oper_cashflow"] = pd.to_numeric(comp["oper_cashflow"], errors="coerce")
+        comp.loc[~np.isfinite(comp["oper_cashflow"]), "oper_cashflow"] = np.nan
+        print("  Converted oancfy from year-to-date to quarterly operating cash flow")
 
     # Jag antar att rapporterad kvartalsdata blir tillgänglig efter ungefär tre månader.
     comp["avail_date"] = comp["datadate"] + pd.DateOffset(months=3) + pd.offsets.MonthEnd(0)
@@ -1641,9 +1673,12 @@ def _plot_average_net_return_by_config_vs_sp500(results_df, sp500_path, out_dir,
 
 
 def _print_summary(results_df):
-    """Skriver ut samma huvudtabeller som används för analysen."""
+    """Skriver ut fem huvudtabeller som används för analysen."""
     if results_df is None or len(results_df) == 0:
         return
+
+    def _safe_mean(g, col):
+        return g[col].mean() if col in g.columns else np.nan
 
     print(f"\n{'=' * 80}")
     print("  BY CONFIG (gross, all portfolios)")
@@ -1655,15 +1690,103 @@ def _print_summary(results_df):
         print(f"\n  {cfg}  (n={n})")
         print(f"    Significant α: {sig}/{n} ({sig / n:.0%})")
         print(
-            f"    Avg Sharpe (gross): {g['sharpe'].mean():.3f}  "
-            f"AR (gross): {g['ann_return'].mean():+.1%}  "
-            f"α (gross): {g['alpha_ann'].mean():+.1%}  "
-            f"t: {g['alpha_t'].mean():+.2f}"
+            f"    Avg Sharpe (gross): {_safe_mean(g, 'sharpe'):.3f}  "
+            f"AR (gross): {_safe_mean(g, 'ann_return'):+.1%}  "
+            f"α (gross): {_safe_mean(g, 'alpha_ann'):+.1%}  "
+            f"t: {_safe_mean(g, 'alpha_t'):+.2f}"
         )
         print(
-            f"    Avg Sharpe (net):   {g['sharpe_net'].mean():.3f}  "
-            f"AR (net):   {g['ann_return_net'].mean():+.1%}  "
-            f"α (net):   {g['alpha_ann_net'].mean():+.1%}"
+            f"    Avg Sharpe (net):   {_safe_mean(g, 'sharpe_net'):.3f}  "
+            f"AR (net):   {_safe_mean(g, 'ann_return_net'):+.1%}  "
+            f"α (net):   {_safe_mean(g, 'alpha_ann_net'):+.1%}"
+        )
+
+    print(f"\n{'=' * 80}")
+    print("  BY CONFIG × SIDE (gross / net)")
+    print(f"{'=' * 80}")
+
+    side_df = results_df.copy()
+    side_df["side"] = np.where(side_df["portfolio"].astype(str).str.startswith("LS"), "LS", "LO")
+
+    side_agg = (
+        side_df.groupby(["config", "side"], as_index=False)
+        .agg(
+            n=("sharpe", "size"),
+            sig=("alpha_p", lambda x: int(np.sum(x < 0.05))),
+            sharpe=("sharpe", "mean"),
+            ann_return=("ann_return", "mean"),
+            alpha_ann=("alpha_ann", "mean"),
+            sharpe_net=("sharpe_net", "mean"),
+            ann_return_net=("ann_return_net", "mean"),
+            alpha_ann_net=("alpha_ann_net", "mean"),
+            avg_turnover=("avg_rebal_turnover", "mean"),
+        )
+        .sort_values(["config", "side"])
+    )
+
+    for _, r in side_agg.iterrows():
+        print(
+            f"  {r['config']:<26s} {r['side']:<2s}  n={int(r['n']):4d}  "
+            f"Sig={int(r['sig'])}/{int(r['n'])}  "
+            f"S={r['sharpe']:.3f}  AR={r['ann_return']:+.1%}  α={r['alpha_ann']:+.1%}  "
+            f"S_net={r['sharpe_net']:.3f}  AR_net={r['ann_return_net']:+.1%}  "
+            f"α_net={r['alpha_ann_net']:+.1%}  Turn={r['avg_turnover']:.3f}"
+        )
+
+    print(f"\n{'=' * 80}")
+    print("  BY CONFIG × REGRESSION (gross / net)")
+    print(f"{'=' * 80}")
+
+    reg_agg = (
+        results_df.groupby(["config", "regression"], as_index=False)
+        .agg(
+            n=("sharpe", "size"),
+            sig=("alpha_p", lambda x: int(np.sum(x < 0.05))),
+            sharpe=("sharpe", "mean"),
+            ann_return=("ann_return", "mean"),
+            alpha_ann=("alpha_ann", "mean"),
+            sharpe_net=("sharpe_net", "mean"),
+            ann_return_net=("ann_return_net", "mean"),
+            alpha_ann_net=("alpha_ann_net", "mean"),
+        )
+        .sort_values(["config", "regression"])
+    )
+
+    for _, r in reg_agg.iterrows():
+        print(
+            f"  {r['config']:<26s} {r['regression']:<12s} n={int(r['n']):4d}  "
+            f"Sig={int(r['sig'])}/{int(r['n'])}  "
+            f"S={r['sharpe']:.3f}  AR={r['ann_return']:+.1%}  α={r['alpha_ann']:+.1%}  "
+            f"S_net={r['sharpe_net']:.3f}  AR_net={r['ann_return_net']:+.1%}  "
+            f"α_net={r['alpha_ann_net']:+.1%}"
+        )
+
+    print(f"\n{'=' * 80}")
+    print("  BY CONFIG × WINDOW SIZE (gross / net)")
+    print(f"{'=' * 80}")
+
+    win_agg = (
+        results_df.groupby(["config", "window_years"], as_index=False)
+        .agg(
+            n=("sharpe", "size"),
+            sharpe=("sharpe", "mean"),
+            ann_return=("ann_return", "mean"),
+            alpha_ann=("alpha_ann", "mean"),
+            alpha_t=("alpha_t", "mean"),
+            sharpe_net=("sharpe_net", "mean"),
+            ann_return_net=("ann_return_net", "mean"),
+            alpha_ann_net=("alpha_ann_net", "mean"),
+        )
+        .sort_values(["config", "window_years"])
+    )
+
+    for _, r in win_agg.iterrows():
+        print(
+            f"  {r['config']:<26s} {int(r['window_years']):>2d}yr  n={int(r['n']):4d}  "
+            f"S={r['sharpe']:.3f}  AR={r['ann_return']:+.1%}  "
+            f"α={r['alpha_ann']:+.1%}  t={r['alpha_t']:+.2f}  "
+            f"S_net={r['sharpe_net']:.3f}  AR_net={r['ann_return_net']:+.1%}  "
+            f"α_net={r['alpha_ann_net']:+.1%}"
         )
 
     print(f"\n{'=' * 80}")
@@ -1685,23 +1808,21 @@ def _print_summary(results_df):
     )
 
     print(
-        f"  {'Config':<24s} {'Reg':<12s} {'dt':>3s} {'Port':<7s} "
+        f"  {'Config':<26s} {'Reg':<12s} {'dt':>3s} {'Port':<7s} "
         f"{'Sgross':>7s} {'Snet':>7s} {'ARgross':>8s} {'ARnet':>8s} "
         f"{'αgross':>8s} {'αnet':>8s} {'%Sig':>6s}"
     )
-    print("  " + "─" * 110)
+    print("  " + "─" * 112)
 
     for _, r in agg.head(20).iterrows():
         print(
-            f"  {r['config']:<24s} {r['regression']:<12s} {int(r['dt']):>3d} "
+            f"  {r['config']:<26s} {r['regression']:<12s} {int(r['dt']):>3d} "
             f"{r['portfolio']:<7s} "
             f"{r['sharpe']:>7.3f} {r['sharpe_net']:>7.3f} "
             f"{100 * r['ann_return']:>+7.1f}% {100 * r['ann_return_net']:>+7.1f}% "
             f"{100 * r['alpha_ann']:>+7.1f}% {100 * r['alpha_ann_net']:>+7.1f}% "
             f"{100 * r['alpha_p']:>5.0f}%"
         )
-
-
 def run_robustness_grid(crsp_path, compustat_path, ff_path,
                         macro_path=None, vix_path=None, vvix_path=None,
                         fg_path=None, sp500_path=None,
@@ -1939,3 +2060,4 @@ if __name__ == "__main__":
         tcost_bps=50.0,
         out_dir="Results",
     )
+
