@@ -2062,7 +2062,7 @@ if __name__ == "__main__":
         fg_path=FG,
         sp500_path=SP500,
         dt_list=[1],
-        reg_list=["ols"],
+        reg_list=["ols", "lasso", "elasticnet", "ridge"],
         data_start="2005-01-01",
         tcost_bps=50.0,
         out_dir="Results",
