@@ -182,7 +182,9 @@ def _fit_ols(X, y):
     """OLS används som huvudmodell."""
     m = LinearRegression(fit_intercept=True)
     m.fit(X, y)
+
     coef = m.coef_
+
     return (
         np.concatenate([[m.intercept_], coef]),
         {
@@ -193,7 +195,35 @@ def _fit_ols(X, y):
     )
 
 
+def _fit_with_scaled_y(model, X, y):
+    """
+    Skalar målvariabeln under modellskattningen och transformerar sedan
+    tillbaka intercept och koefficienter till vanlig avkastningsskala.
+
+    Detta används bara för regulariserade modeller med auto-path.
+    """
+    y_mean = float(np.mean(y))
+    y_std = float(np.std(y, ddof=0))
+
+    if not np.isfinite(y_std) or y_std < 1e-12:
+        model.fit(X, y)
+        return float(model.intercept_), model.coef_
+
+    y_scaled = (y - y_mean) / y_std
+    model.fit(X, y_scaled)
+
+    intercept = y_mean + y_std * float(model.intercept_)
+    coef = y_std * model.coef_
+
+    return intercept, coef
+
+
 def _fit_ridge(X, y):
+    """
+    Ridge med bredare, standardliknande grid.
+    Ridge kan inte sätta koefficienter exakt till noll, så ett bredare grid
+    är inte problematiskt på samma sätt som för Lasso/ElasticNet.
+    """
     m = RidgeCV(
         alphas=np.logspace(-3, 3, 25),
         cv=_TSCV,
@@ -202,6 +232,7 @@ def _fit_ridge(X, y):
     m.fit(X, y)
 
     coef = m.coef_
+
     return (
         np.concatenate([[m.intercept_], coef]),
         {
@@ -213,6 +244,10 @@ def _fit_ridge(X, y):
 
 
 def _fit_lasso(X, y):
+    """
+    Lasso med data-adaptiv auto-path. y skalas under fitting för att alpha-path
+    inte ska domineras av att månadsavkastningar är små tal i decimalform.
+    """
     m = LassoCV(
         alphas=None,
         n_alphas=50,
@@ -224,16 +259,15 @@ def _fit_lasso(X, y):
         random_state=42,
         n_jobs=-1,
     )
-    m.fit(X, y)
 
-    coef = m.coef_
+    intercept, coef = _fit_with_scaled_y(m, X, y)
     n_nonzero = int(np.sum(np.abs(coef) > 1e-8))
 
     if n_nonzero == 0:
         print("      WARNING: Lasso selected zero coefficients.")
 
     return (
-        np.concatenate([[m.intercept_], coef]),
+        np.concatenate([[intercept], coef]),
         {
             "alpha": float(m.alpha_),
             "l1_ratio": 1.0,
@@ -243,6 +277,10 @@ def _fit_lasso(X, y):
 
 
 def _fit_elasticnet(X, y):
+    """
+    ElasticNet med data-adaptiv auto-path och fast l1_ratio=0.5.
+    y skalas under fitting och koefficienterna transformeras tillbaka.
+    """
     m = ElasticNetCV(
         l1_ratio=[0.50],
         alphas=None,
@@ -255,22 +293,22 @@ def _fit_elasticnet(X, y):
         random_state=42,
         n_jobs=-1,
     )
-    m.fit(X, y)
 
-    coef = m.coef_
+    intercept, coef = _fit_with_scaled_y(m, X, y)
     n_nonzero = int(np.sum(np.abs(coef) > 1e-8))
 
     if n_nonzero == 0:
         print("      WARNING: ElasticNet selected zero coefficients.")
 
     return (
-        np.concatenate([[m.intercept_], coef]),
+        np.concatenate([[intercept], coef]),
         {
             "alpha": float(m.alpha_),
             "l1_ratio": float(m.l1_ratio_),
             "n_nonzero": n_nonzero,
         },
     )
+
 
 
 REGRESSORS = {
