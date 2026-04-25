@@ -195,7 +195,7 @@ def _fit_ols(X, y):
     )
 
 
-    def _fit_ridge(X, y):
+def _fit_ridge(X, y):
     m = RidgeCV(
         alphas=np.logspace(-3, 3, 25),
         cv=_TSCV,
