@@ -1,66 +1,1412 @@
-
 """
-Systematic robustness — ORIGINAL FACTOR SET with expanded logging.
 
-Data: 2005-01 to 2024-12 (20 years, 240 months).
-2004 excluded entirely.
+Den här filen samlar det som tidigare låg i expanding_oos.py,
+factor_analysis.py och FinalTest.py. Målet är att ha en tydligare och mer
+sammanhängande version av modellen som faktiskt används i sluttestet.
 
-Configs in this version:
-  1) raw_22
-  2) raw_interactions_198
-  3) grouped_8
-  4) grouped_interactions_72
+Filen bygger först en aktie-månad-panel från CRSP, Compustat, makrodata,
+sentimentdata och S&P 500. Därefter skapas både enskilda faktorer och
+grupperade faktorer. Modellen tränas sedan med ett expanderande
+out-of-sample-upplägg där varje live-period bara använder information som
+fanns tillgänglig före prediktionsmånaden.
 
-This version keeps the original full-factor setup, but logs:
-- ElasticNet feature importance / survival for ALL four configs
-- mean monthly return
-- median monthly return
-- annual return
-- additional diagnostics (R2, RMSE, covariance, etc.)
+Den viktigaste metodändringen är att huvudtestet nu bara använder dt=1.
+Det gör att prediktionen, portföljkonstruktionen och avkastningsmätningen
+alla sker på samma månatliga horisont. Längre horisonter kräver en annan
+holding-period-backtest och används därför inte i huvudresultaten.
+
+Regulariserade modeller använder TimeSeriesSplit i stället för vanlig KFold.
+Det är viktigt eftersom observationerna har en tidsordning. Datan sorteras
+dessutom efter datum innan modellen tränas, så att splitten i större grad
+följer tiden och inte bara ordningen i panelen.
+
+Makro- och sentimentvariabler standardiseras över tid med hjälp av
+träningsperioden. Den gamla versionen standardiserade dem tvärsnittligt per
+månad, vilket gjorde att till exempel VIX fick noll variation inom månaden.
+Då blev flera interaktioner i praktiken tomma. Den här versionen rättar det.
+
+Interaktionsmodellerna är också uppdelade tydligare. För både råa och
+grupperade faktorer testas tre varianter: bara huvudfaktorer, bara
+interaktioner och huvudfaktorer plus interaktioner. På så sätt går det att se
+om prediktionskraften kommer från faktorerna direkt, från regimberoende
+effekter eller från båda.
+
+Portföljdelen har också ändrats. Portföljerna väljs nu som procentandelar av
+månadens aktieuniversum i stället för fasta antal aktier. 5%-portföljerna är
+borttagna eftersom de blir väldigt koncentrerade och lättare påverkas av
+enskilda aktier. Huvudvarianterna är därför 10% och 20%, både long-only och
+long/short.
+
+Transaktionskostnader räknas med vid varje ombalansering. Resultaten sparas
+både brutto och netto, vilket gör det lättare att se hur mycket av
+avkastningen som överlever efter kostnader.
+
+Fama-French-alfa beräknas bara med en officiell faktorfil. Den gamla
+egenkonstruerade FF-faktorn används inte längre. Koden kontrollerar också om
+FF-filen är i procent eller decimalform och hanterar riskfri ränta olika för
+long-only och long/short.
+
+Sammanfattningsvis är den här versionen tänkt att vara mer försiktig och
+lättare att försvara: färre horisonter, tydligare
+modelljämförelser, transaktionskostnader och bättre hantering av
+makrointeraktioner.
 """
-import matplotlib
-matplotlib.use('Agg')
 
+from __future__ import annotations
+
+import gc
 import sys
 import time
 import warnings
-import numpy as np
-import pandas as pd
 from pathlib import Path
 
-warnings.filterwarnings('ignore')
-sys.path.append(str(Path(__file__).resolve().parent.parent))
+import numpy as np
+import pandas as pd
+from scipy import stats as scipy_stats
+from sklearn.linear_model import (
+    LinearRegression, RidgeCV, LassoCV, ElasticNetCV,
+)
+from sklearn.exceptions import ConvergenceWarning
+from sklearn.model_selection import TimeSeriesSplit
 
-from V1.expanding_oos import ExpandingOOSModel
-from V1.factor_analysis import build_grouped_factors, run_alpha_test
+
+# Jag vill inte dölja alla varningar, eftersom vissa kan visa riktiga problem.
+# Därför filtreras bara sådant som är väntat och inte viktigt för analysen.
+warnings.filterwarnings("ignore", category=ConvergenceWarning)
+warnings.filterwarnings("ignore", category=FutureWarning)
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 try:
-    import mlflow
-    MLFLOW_OK = True
+    from pandas.errors import PerformanceWarning
+    warnings.filterwarnings("ignore", category=PerformanceWarning)
 except ImportError:
-    MLFLOW_OK = False
-    print("  MLflow not installed — results print only")
+    pass
 
-# ── Data paths ──
-CRSP    = "Data/crspv1.csv"
-COMP    = "Data/compustatv1.csv"
-MACRO   = "Data/macro_features.csv"
-VIX     = "Data/vix.csv"
-VVIX    = "Data/vvix.csv"
-FG      = "Data/fear-greed-index.csv"
-SP500   = "Data/sp500_prices_2004_2024.csv"
-FF_PATH = "Data/ff_factors_official_2004_2024.csv"
+warnings.filterwarnings("ignore", message=".*invalid value encountered.*")
+warnings.filterwarnings("ignore", message=".*divide by zero.*")
+warnings.filterwarnings("ignore", message=".*Mean of empty slice.*")
+warnings.filterwarnings("ignore", message=".*Could not infer format.*")
 
-EXPERIMENT_NAME = 'Original Robustness Expanded Logging'
 
-# ── Grid settings ──
-DATA_START = '2005-01-01'
-REBAL = 3
+# ═══════════════════════════════════════════════════════════════════════════
+# 1. REGRESSIONSMODELLER
+# ═══════════════════════════════════════════════════════════════════════════
+
+# TimeSeriesSplit används för de regulariserade modellerna så att
+# tidsordningen respekteras bättre än med vanlig KFold.
+_TSCV = TimeSeriesSplit(n_splits=3)
+
+
+def _fit_ols(X, y):
+    """
+    OLS används som huvudmodell.
+    Den är transparent, snabb och har inga hyperparametrar.
+    """
+    m = LinearRegression(fit_intercept=True)
+    m.fit(X, y)
+
+    coef = m.coef_
+
+    return (
+        np.concatenate([[m.intercept_], coef]),
+        {
+            "alpha": np.nan,
+            "l1_ratio": np.nan,
+            "n_nonzero": int(np.sum(np.abs(coef) > 1e-8)),
+        },
+    )
+
+
+def _fit_ridge(X, y):
+    """
+    Ridge används som stabil regularisering.
+    Den krymper koefficienter men tar normalt inte bort faktorer helt.
+    """
+    m = RidgeCV(
+        alphas=[0.1, 1.0, 10.0, 100.0],
+        cv=_TSCV,
+        fit_intercept=True,
+    )
+    m.fit(X, y)
+
+    coef = m.coef_
+
+    return (
+        np.concatenate([[m.intercept_], coef]),
+        {
+            "alpha": float(m.alpha_),
+            "l1_ratio": 0.0,
+            "n_nonzero": int(np.sum(np.abs(coef) > 1e-8)),
+        },
+    )
+
+
+def _fit_elasticnet(X, y):
+    """
+    ElasticNet används som en kombination av Ridge och Lasso.
+    l1_ratio=0.5 ger lika vikt åt L1- och L2-regularisering.
+    Alpha väljs med tidsordnad korsvalidering.
+    """
+    m = ElasticNetCV(
+        l1_ratio=[0.50],
+        alphas=np.logspace(-6, -3, 15),
+        fit_intercept=True,
+        cv=_TSCV,
+        max_iter=20000,
+        tol=1e-4,
+        random_state=42,
+        n_jobs=-1,
+    )
+    m.fit(X, y)
+
+    coef = m.coef_
+    n_nonzero = int(np.sum(np.abs(coef) > 1e-8))
+
+    if n_nonzero == 0:
+        print("      WARNING: ElasticNet selected zero coefficients.")
+
+    return (
+        np.concatenate([[m.intercept_], coef]),
+        {
+            "alpha": float(m.alpha_),
+            "l1_ratio": float(m.l1_ratio_),
+            "n_nonzero": n_nonzero,
+        },
+    )
+
+
+def _fit_lasso(X, y):
+    """
+    Lasso används som ett strikt sparsity-test.
+    Den kan välja bort många faktorer, men om alla koefficienter blir noll
+    ska det tolkas som att signalen är svag i det fönstret.
+    """
+    m = LassoCV(
+        alphas=np.logspace(-7, -3, 30),
+        fit_intercept=True,
+        cv=_TSCV,
+        max_iter=30000,
+        tol=1e-5,
+        random_state=42,
+        n_jobs=-1,
+    )
+    m.fit(X, y)
+
+    coef = m.coef_
+    n_nonzero = int(np.sum(np.abs(coef) > 1e-8))
+
+    if n_nonzero == 0:
+        print("      WARNING: Lasso selected zero coefficients.")
+
+    return (
+        np.concatenate([[m.intercept_], coef]),
+        {
+            "alpha": float(m.alpha_),
+            "l1_ratio": 1.0,
+            "n_nonzero": n_nonzero,
+        },
+    )
+    
+REGRESSORS = {
+    'ols': _fit_ols,
+    'ridge': _fit_ridge,
+    'lasso': _fit_lasso,
+    'elasticnet': _fit_elasticnet,
+}
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 2. PANELDATA OCH FAKTORER
+# ═══════════════════════════════════════════════════════════════════════════
+
+def _read_sentiment(path, date_col, value_col, name):
+    """Läser in daglig sentimentdata och gör om den till månadsdata."""
+    if path is None:
+        return None
+
+    print(f"  Reading {name}...")
+
+    if str(path).endswith('.json'):
+        import json
+        with open(path) as f:
+            df = pd.DataFrame(json.load(f))
+    else:
+        df = pd.read_csv(path)
+
+    dcol = next((c for c in [date_col, 'Date', 'date', 'Price'] if c in df.columns), None)
+    vcol = next((c for c in [value_col, 'Close', 'Adj Close', 'value'] if c in df.columns), None)
+
+    if dcol is None or vcol is None:
+        print(f"    {name}: missing columns, skipping")
+        return None
+
+    df['_d'] = pd.to_datetime(df[dcol], errors='coerce')
+    df['_v'] = pd.to_numeric(df[vcol], errors='coerce')
+    df = df.dropna(subset=['_d', '_v'])
+
+    df['ym'] = df['_d'].dt.to_period('M')
+    monthly = df.sort_values('_d').groupby('ym').last().reset_index()
+    monthly['date'] = monthly['ym'].dt.to_timestamp('M')
+    monthly = monthly.rename(columns={'_v': name})
+
+    print(f"    {name}: {len(monthly)} monthly observations")
+    return monthly[['date', name]]
+
+
+def _attach_sp500(monthly, sp500_path):
+    """Lägger till S&P 500 som marknadsavkastning."""
+    if sp500_path is None:
+        mkt = monthly.groupby('date')['ret'].mean().rename('mkt_ret').reset_index()
+        return monthly.merge(mkt, on='date', how='left')
+
+    try:
+        sp = pd.read_csv(sp500_path)
+
+        date_col = next((c for c in ['Date', 'date', 'DATE'] if c in sp.columns), None)
+        price_col = next((c for c in ['Adj Close', 'Close', 'close', 'adj_close']
+                          if c in sp.columns), None)
+
+        if date_col is None or price_col is None:
+            raise ValueError(f"Missing date/price columns in {sp500_path}")
+
+        sp[date_col] = pd.to_datetime(sp[date_col])
+        sp = sp.sort_values(date_col)
+        sp['ym'] = sp[date_col].dt.to_period('M')
+
+        sp_m = sp.groupby('ym')[price_col].last().reset_index()
+        sp_m['mkt_ret'] = sp_m[price_col].pct_change()
+        sp_m['date'] = sp_m['ym'].dt.to_timestamp('M')
+        sp_m = sp_m[['date', 'mkt_ret']].dropna()
+
+        print(f"  Market: S&P 500 from {sp_m['date'].min():%Y-%m} "
+              f"to {sp_m['date'].max():%Y-%m}")
+
+        return monthly.merge(sp_m, on='date', how='left')
+
+    except Exception as e:
+        print(f"  WARNING: S&P load failed ({e}); using equal-weighted mean")
+        mkt = monthly.groupby('date')['ret'].mean().rename('mkt_ret').reset_index()
+        return monthly.merge(mkt, on='date', how='left')
+
+
+def build_panel(crsp_path, compustat_path,
+                macro_path=None, vix_path=None, vvix_path=None, fg_path=None,
+                sp500_path=None):
+    """
+    Bygger en aktie-månad-panel med aktiedata, fundamentala faktorer,
+    makrovariabler och sentimentdata.
+    """
+    t0 = time.time()
+
+    print("Step 1/5: Reading CRSP (daily → monthly)...")
+    crsp = pd.read_csv(crsp_path, low_memory=False)
+    crsp['date'] = pd.to_datetime(crsp['date'])
+    crsp['ret'] = pd.to_numeric(crsp['RET'], errors='coerce')
+    crsp['prc_abs'] = pd.to_numeric(crsp['PRC'], errors='coerce').abs()
+    crsp['market_cap'] = crsp['SHROUT'] * crsp['prc_abs']
+
+    if 'VOL' in crsp.columns:
+        crsp['VOL'] = pd.to_numeric(crsp['VOL'], errors='coerce')
+        crsp['dollar_vol'] = crsp['prc_abs'] * crsp['VOL']
+    else:
+        crsp['dollar_vol'] = np.nan
+
+    crsp['ym'] = crsp['date'].dt.to_period('M')
+
+    print(f"  {len(crsp):,} daily rows, {crsp['PERMNO'].nunique():,} stocks "
+          f"({time.time()-t0:.0f}s)")
+
+    cum_ret = (
+        crsp.dropna(subset=['ret'])
+        .groupby(['PERMNO', 'ym'])['ret']
+        .apply(lambda x: (1 + x).prod() - 1)
+        .rename('ret')
+        .reset_index()
+    )
+
+    daily_vol = (
+        crsp.dropna(subset=['ret'])
+        .groupby(['PERMNO', 'ym'])['ret']
+        .std()
+        .rename('daily_vol')
+        .reset_index()
+    )
+
+    dollar_vol = (
+        crsp.dropna(subset=['dollar_vol'])
+        .groupby(['PERMNO', 'ym'])['dollar_vol']
+        .sum()
+        .rename('monthly_dollar_vol')
+        .reset_index()
+    )
+
+    id_cols = ['PERMNO', 'ym', 'market_cap', 'SHROUT', 'prc_abs']
+    for c in ['TICKER', 'COMNAM', 'NCUSIP', 'SICCD']:
+        if c in crsp.columns:
+            id_cols.append(c)
+
+    last_day = (
+        crsp.sort_values(['PERMNO', 'date'])
+        .groupby(['PERMNO', 'ym'])
+        .last()
+        .reset_index()
+    )
+    last_day = last_day[[c for c in id_cols if c in last_day.columns]]
+
+    del crsp
+    gc.collect()
+
+    monthly = (
+        cum_ret.merge(last_day, on=['PERMNO', 'ym'], how='inner')
+        .merge(daily_vol, on=['PERMNO', 'ym'], how='left')
+        .merge(dollar_vol, on=['PERMNO', 'ym'], how='left')
+    )
+
+    del cum_ret, last_day, daily_vol, dollar_vol
+    gc.collect()
+
+    monthly['date'] = monthly['ym'].dt.to_timestamp('M')
+    monthly = (
+        monthly.rename(columns={'PERMNO': 'stock_id'})
+        .sort_values(['stock_id', 'date'])
+        .reset_index(drop=True)
+    )
+
+    monthly = _attach_sp500(monthly, sp500_path)
+
+    print(f"  Monthly panel: {len(monthly):,} rows, "
+          f"{monthly['stock_id'].nunique():,} stocks, "
+          f"{monthly['date'].nunique()} months ({time.time()-t0:.0f}s)")
+
+    print("Step 2/5: Reading Compustat (quarterly → monthly merge)...")
+    comp = pd.read_csv(compustat_path, low_memory=False)
+    comp['datadate'] = pd.to_datetime(comp['datadate'])
+    comp['cusip8'] = comp['cusip'].astype(str).str[:8]
+
+    FIELDS = {
+        'ceqq': 'book_equity',
+        'atq': 'total_assets',
+        'oiadpq': 'ebit',
+        'piq': 'pretax_income',
+        'revtq': 'revenue',
+        'dlcq': 'debt_short',
+        'dlttq': 'debt_long',
+        'cogsq': 'cogs',
+        'ltq': 'total_liabilities',
+        'saleq': 'sales',
+        'oancfy': 'oper_cashflow',
+    }
+
+    available = {k: v for k, v in FIELDS.items() if k in comp.columns}
+    comp = comp[['cusip8', 'datadate'] + list(available.keys())].rename(columns=available)
+
+    for c in comp.columns[2:]:
+        comp[c] = pd.to_numeric(comp[c], errors='coerce')
+
+    # Jag antar att rapporterad kvartalsdata blir tillgänglig efter ungefär tre månader.
+    comp['avail_date'] = (
+        comp['datadate']
+        + pd.DateOffset(months=3)
+        + pd.offsets.MonthEnd(0)
+    )
+    comp = comp.sort_values(['cusip8', 'avail_date'])
+
+    print(f"  {len(comp):,} rows, {comp['cusip8'].nunique()} firms "
+          f"({time.time()-t0:.0f}s)")
+
+    if 'NCUSIP' in monthly.columns:
+        monthly['cusip8'] = monthly['NCUSIP'].astype(str).str[:8]
+    else:
+        monthly['cusip8'] = ''
+
+    merge_cols = [c for c in comp.columns if c != 'cusip8']
+    parts = []
+
+    for cid, group in monthly.groupby('cusip8'):
+        fund = comp.loc[comp['cusip8'] == cid, merge_cols].copy()
+
+        if fund.empty:
+            g = group.copy()
+            for fc in available.values():
+                if fc not in g.columns:
+                    g[fc] = np.nan
+            parts.append(g)
+            continue
+
+        parts.append(pd.merge_asof(
+            group.sort_values('date'),
+            fund.sort_values('avail_date'),
+            left_on='date',
+            right_on='avail_date',
+            direction='backward',
+        ))
+
+    df = (
+        pd.concat(parts, ignore_index=True)
+        .sort_values(['stock_id', 'date'])
+        .reset_index(drop=True)
+    )
+
+    del parts, comp
+    gc.collect()
+
+    print(f"  Merged panel: {len(df):,} rows ({time.time()-t0:.0f}s)")
+
+    MACRO_COLS = [
+        'inflation_yoy',
+        'rate_change',
+        'term_spread',
+        'credit_spread',
+        'ip_growth_yoy',
+        'unemployment_change',
+    ]
+
+    if macro_path:
+        print("Step 3/5: Macro data...")
+        macro = pd.read_csv(macro_path)
+
+        if 'observation_date' in macro.columns:
+            macro['date'] = pd.to_datetime(macro['observation_date']) + pd.offsets.MonthEnd(0)
+        else:
+            macro['date'] = pd.to_datetime(macro['date'])
+
+        avail_macro = [m for m in MACRO_COLS if m in macro.columns]
+        df = df.merge(macro[['date'] + avail_macro].sort_values('date'),
+                      on='date', how='left')
+
+        print(f"  Merged: {avail_macro}")
+    else:
+        print("Step 3/5: No macro data")
+
+    print("Step 4/5: Sentiment data...")
+
+    for path, dcol, vcol, name in [
+        (vix_path, 'Date', 'Close', 'VIX'),
+        (vvix_path, 'Price', 'Close', 'VVIX'),
+        (fg_path, 'date', 'value', 'FG'),
+    ]:
+        result = _read_sentiment(path, dcol, vcol, name)
+        if result is not None:
+            df = df.merge(result, on='date', how='left')
+
+    if 'VIX' in df.columns and 'VVIX' in df.columns:
+        df['VVIX_VIX'] = df['VVIX'] / df['VIX'].replace(0, np.nan)
+
+    print("Step 5/5: Computing factors...")
+
+    # Momentum beräknas på tidigare månader och hoppar över senaste månaden.
+    def _momentum(g, window):
+        g = g.sort_values('date')
+        log_ret = np.log1p(g['ret'])
+        col = f'MOM{window}_1'
+        g[col] = (
+            np.exp(
+                log_ret.rolling(window - 1, min_periods=window - 1)
+                .sum()
+                .shift(1)
+            ) - 1
+        )
+        return g[[col]]
+
+    df['MOM12_1'] = (
+        df.groupby('stock_id', group_keys=False)
+        .apply(lambda g: _momentum(g, 12))['MOM12_1']
+        .values
+    )
+
+    df['MOM6_1'] = (
+        df.groupby('stock_id', group_keys=False)
+        .apply(lambda g: _momentum(g, 6))['MOM6_1']
+        .values
+    )
+
+    df['REV1'] = df.groupby('stock_id')['ret'].shift(1)
+
+    df['BM'] = df['book_equity'] / df['market_cap']
+    df.loc[df['BM'] < 0, 'BM'] = np.nan
+    df['EP'] = df['pretax_income'] / df['market_cap']
+
+    df['ROA'] = df['ebit'] / df['total_assets']
+    df['OP'] = df['ebit'] / df['book_equity']
+    df.loc[df['book_equity'].abs() < 1e-6, 'OP'] = np.nan
+
+    df['ROE'] = df['pretax_income'] / df['book_equity']
+    df.loc[df['book_equity'].abs() < 1e-6, 'ROE'] = np.nan
+
+    df['GP'] = (df['revenue'] - df['cogs'].fillna(0)) / df['total_assets']
+
+    if 'oper_cashflow' in df.columns:
+        df['CFP'] = df['oper_cashflow'] / df['market_cap']
+
+    df['MARGIN'] = df['ebit'] / df['revenue']
+    df.loc[df['revenue'].abs() < 1e-6, 'MARGIN'] = np.nan
+
+    total_debt = df['debt_short'].fillna(0) + df['debt_long'].fillna(0)
+    df['LEVERAGE'] = total_debt / df['book_equity']
+    df.loc[df['book_equity'].abs() < 1e-6, 'LEVERAGE'] = np.nan
+
+    df['SOLIDITY'] = df['book_equity'] / df['total_assets']
+    df['LOG_MCAP'] = np.log(df['market_cap'].clip(lower=1e-8))
+
+    df['VOL12'] = df.groupby('stock_id')['ret'].transform(
+        lambda x: x.rolling(12, min_periods=12).std()
+    )
+
+    df['TURNOVER'] = np.log(df['monthly_dollar_vol'].clip(lower=1))
+
+    # Beta och idiosynkratisk volatilitet beräknas med rullande CAPM.
+    BETA_WINDOW = 24
+    MIN_OBS = 18
+
+    print(f"  Computing BETA/IVOL ({BETA_WINDOW}-month rolling)...")
+
+    def _beta_ivol(g):
+        g = g.sort_values('date').reset_index(drop=True)
+        n = len(g)
+
+        beta_arr = np.full(n, np.nan)
+        ivol_arr = np.full(n, np.nan)
+
+        ret_v = g['ret'].values
+        mkt_v = g['mkt_ret'].values
+
+        for i in range(BETA_WINDOW, n):
+            y = ret_v[i - BETA_WINDOW:i]
+            x = mkt_v[i - BETA_WINDOW:i]
+
+            mask = np.isfinite(y) & np.isfinite(x)
+            if mask.sum() < MIN_OBS:
+                continue
+
+            yc, xc = y[mask], x[mask]
+            cov_mat = np.cov(xc, yc, ddof=1)
+            var_x = cov_mat[0, 0]
+
+            if var_x > 1e-12:
+                b = cov_mat[0, 1] / var_x
+                a = yc.mean() - b * xc.mean()
+                resid = yc - a - b * xc
+
+                beta_arr[i] = b
+                ivol_arr[i] = np.std(resid, ddof=1)
+
+        g['MARKNADSRISK'] = beta_arr
+        g['FORETAGSRISK'] = ivol_arr
+
+        return g[['MARKNADSRISK', 'FORETAGSRISK']]
+
+    beta_res = df.groupby('stock_id', group_keys=False).apply(_beta_ivol)
+    df['MARKNADSRISK'] = beta_res['MARKNADSRISK'].values
+    df['FORETAGSRISK'] = beta_res['FORETAGSRISK'].values
+
+    for src, dst in [
+        ('ebit', 'GROWTH'),
+        ('SHROUT', 'CAPALLOC'),
+        ('total_assets', 'ASSET_GROWTH'),
+    ]:
+        if src not in df.columns:
+            continue
+
+        lag = df.groupby('stock_id')[src].shift(12)
+        df[dst] = ((df[src] - lag) / lag.abs().replace(0, np.nan)).clip(-5, 5)
+
+    if 'sales' in df.columns:
+        lag = df.groupby('stock_id')['sales'].shift(12)
+        df['SALES_GROWTH_YOY'] = (
+            (df['sales'] - lag) / lag.abs().replace(0, np.nan)
+        ).clip(-5, 5)
+
+    # Extremvärden kapas per månad.
+    winsorize_cols = [
+        'BM', 'EP', 'ROA', 'ROE', 'LEVERAGE', 'GP', 'OP', 'CFP',
+        'SOLIDITY', 'ASSET_GROWTH', 'SALES_GROWTH_YOY',
+        'MOM12_1', 'MOM6_1', 'REV1', 'VOL12', 'TURNOVER',
+        'MARGIN', 'GROWTH', 'MARKNADSRISK', 'FORETAGSRISK',
+        'CAPALLOC',
+    ]
+
+    for col in winsorize_cols:
+        if col not in df.columns:
+            continue
+
+        lo = df.groupby('date')[col].transform(lambda x: x.quantile(0.01))
+        hi = df.groupby('date')[col].transform(lambda x: x.quantile(0.99))
+        df[col] = df[col].clip(lower=lo, upper=hi)
+
+    df['fwd_ret'] = df.groupby('stock_id')['ret'].shift(-1)
+
+    print(f"  Done: {len(df):,} rows, {df['stock_id'].nunique()} stocks "
+          f"({time.time()-t0:.0f}s)")
+
+    return df
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 3. FAKTORGRUPPER
+# ═══════════════════════════════════════════════════════════════════════════
+
+FACTOR_GROUPS = {
+    'VALUE': ['BM', 'EP', 'CFP'],
+    'MOMENTUM': ['MOM12_1', 'MOM6_1'],
+    'QUALITY': ['ROA', 'ROE', 'OP', 'GP', 'MARGIN'],
+    'SIZE': ['LOG_MCAP'],
+    'GROWTH': ['ASSET_GROWTH', 'SALES_GROWTH_YOY', 'GROWTH', 'CAPALLOC'],
+    'REVERSAL': ['REV1'],
+    'LIQUIDITY': ['TURNOVER'],
+    'RISK': ['LEVERAGE', 'SOLIDITY', 'VOL12', 'MARKNADSRISK', 'FORETAGSRISK'],
+}
+
+# Faktorer där ett högre värde tolkas som sämre vänds innan gruppen skapas.
+SIGN_FLIP = {
+    'LEVERAGE': -1,
+    'VOL12': -1,
+    'LOG_MCAP': -1,
+    'CAPALLOC': -1,
+    'MARKNADSRISK': -1,
+    'FORETAGSRISK': -1,
+}
+
+
+def build_grouped_factors(df):
+    """Bygger faktorgrupper som genomsnitt av standardiserade faktorer."""
+    grouped_cols = []
+
+    for group_name, components in FACTOR_GROUPS.items():
+        available = [c for c in components if c in df.columns]
+
+        if not available:
+            continue
+
+        z_components = []
+
+        for comp in available:
+            zc = f'_z_{comp}'
+            grouped = df.groupby('date')[comp]
+            df[zc] = (df[comp] - grouped.transform('mean')) / grouped.transform('std')
+            df[zc] = df[zc].replace([np.inf, -np.inf], np.nan)
+
+            if comp in SIGN_FLIP:
+                df[zc] = df[zc] * SIGN_FLIP[comp]
+
+            z_components.append(zc)
+
+        col_name = f'GRP_{group_name}'
+        df[col_name] = df[z_components].mean(axis=1)
+        grouped_cols.append(col_name)
+
+        df.drop(columns=z_components, inplace=True)
+
+        print(f"  {col_name:<20s} = avg({', '.join(available)})")
+
+    return df, grouped_cols
+
+
+def build_interactions_on_window(panel, base_factors, signals, train_end_date):
+    """
+    Bygger interaktioner mellan makro-/sentimentsignaler och aktiefaktorer.
+
+    Aktiefaktorer standardiseras tvärsnittligt per månad. Makrovariabler
+    standardiseras över tid med endast träningsperioden.
+    """
+    interaction_cols = []
+    fac_z_data = {}
+
+    for fac in base_factors:
+        if fac not in panel.columns:
+            continue
+
+        grouped = panel.groupby('date')[fac]
+        zc = (panel[fac] - grouped.transform('mean')) / grouped.transform('std')
+        zc = zc.replace([np.inf, -np.inf], np.nan).fillna(0)
+
+        fac_z_data[fac] = zc.values
+
+    train_mask = panel['date'] < train_end_date
+    new_cols = {}
+
+    for signal in signals:
+        if signal not in panel.columns:
+            continue
+
+        train_monthly = panel[train_mask].groupby('date')[signal].first()
+        ts_mean = train_monthly.mean()
+        ts_std = train_monthly.std()
+
+        if ts_std < 1e-10 or pd.isna(ts_std):
+            continue
+
+        sig_std = ((panel[signal] - ts_mean) / ts_std).fillna(0).values
+
+        for fac, fac_z_arr in fac_z_data.items():
+            name = f'{signal}_x_{fac}'
+            new_cols[name] = sig_std * fac_z_arr
+            interaction_cols.append(name)
+
+    # Alla interaktioner läggs till samtidigt för att undvika fragmentering.
+    if new_cols:
+        new_df = pd.DataFrame(new_cols, index=panel.index)
+        panel = pd.concat([panel, new_df], axis=1)
+
+    return panel, interaction_cols
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 4. OUT-OF-SAMPLE-MODELL
+# ═══════════════════════════════════════════════════════════════════════════
+
+class FactorModel:
+    """
+    Expanderande out-of-sample-modell.
+
+    Modellen tränas bara på historisk data och testas sedan på live-perioden.
+    Portföljerna kan beräknas både före och efter transaktionskostnader.
+    """
+
+    STOCK_FACTORS = [
+        'BM', 'EP', 'CFP', 'ROA', 'ROE', 'OP', 'GP', 'MARGIN', 'GROWTH',
+        'LEVERAGE', 'SOLIDITY', 'LOG_MCAP',
+        'ASSET_GROWTH', 'SALES_GROWTH_YOY',
+        'MOM12_1', 'MOM6_1', 'REV1', 'VOL12', 'TURNOVER',
+        'MARKNADSRISK', 'FORETAGSRISK', 'CAPALLOC',
+    ]
+
+    MACRO_FACTORS = [
+        'inflation_yoy', 'rate_change', 'term_spread',
+        'credit_spread', 'ip_growth_yoy', 'unemployment_change',
+    ]
+
+    SENTIMENT_FACTORS = ['VIX', 'VVIX', 'FG', 'VVIX_VIX']
+
+    def __init__(self):
+        self._panel = None
+        self._oos_results = {}
+        self._portfolios = {}
+        self._coef_history = []
+        self._features = []
+        self._reg_type = None
+        self.parametres = []
+        self.dt = 1
+
+    def load_data(self, crsp_path, compustat_path,
+                  macro_path=None, vix_path=None, vvix_path=None,
+                  fg_path=None, sp500_path=None):
+        self._panel = build_panel(
+            crsp_path,
+            compustat_path,
+            macro_path,
+            vix_path,
+            vvix_path,
+            fg_path,
+            sp500_path=sp500_path,
+        )
+
+        all_factors = self.STOCK_FACTORS + self.MACRO_FACTORS + self.SENTIMENT_FACTORS
+        self.parametres = [f for f in all_factors if f in self._panel.columns]
+        self.dt = 1
+
+        print(f"\nData loaded: {self._panel['stock_id'].nunique()} stocks, "
+              f"{len(self.parametres)} factors")
+
+    def _zscore(self, df, factors):
+        """Standardiserar faktorer tvärsnittligt per månad."""
+        z_cols = []
+
+        for f in factors:
+            if f not in df.columns:
+                continue
+
+            zc = f'z_{f}'
+            grouped = df.groupby('date')[f]
+            df[zc] = (df[f] - grouped.transform('mean')) / grouped.transform('std')
+            df[zc] = df[zc].replace([np.inf, -np.inf], np.nan).fillna(0)
+            z_cols.append(zc)
+
+        return df, z_cols
+
+    def run_oos(self, reg_type='ridge', live_months=42, rebal_months=3):
+        """
+        Tränar på all data innan live-perioden och gör sedan prediktioner
+        månad för månad.
+        """
+        if reg_type not in REGRESSORS:
+            raise ValueError(f"reg_type must be one of: {list(REGRESSORS.keys())}")
+
+        if self._panel is None:
+            raise ValueError("Call load_data() first.")
+
+        self._reg_type = reg_type
+        fit_fn = REGRESSORS[reg_type]
+
+        print(f"\nRegression: {reg_type.upper()}")
+
+        df = self._panel.copy()
+
+        prebuilt = [
+            p for p in self.parametres
+            if p in df.columns and (p.startswith('GRP_') or '_x_' in p)
+        ]
+
+        raw = [p for p in self.parametres if p not in prebuilt]
+
+        df, z_cols = self._zscore(df, raw)
+        features = z_cols + prebuilt
+
+        months = sorted(df['date'].unique())
+        n = len(months)
+
+        live_idx = max(n - live_months, 0)
+        train_end = months[live_idx - 1] if live_idx > 0 else months[0]
+
+        train_df = df[df['date'] <= train_end]
+        coverage = train_df[features].notna().mean()
+        features = [f for f in features if coverage[f] >= 0.30]
+
+        print(f"  Features (≥30% coverage): {len(features)}")
+        print(f"  TRAIN:  → {pd.Timestamp(train_end):%Y-%m}  ({live_idx} months)")
+        print(f"  LIVE:   → {pd.Timestamp(months[-1]):%Y-%m}  ({n - live_idx} months)")
+
+        live_months_list = [m for m in months if m > train_end]
+
+        live_preds = self._predict_period(
+            df,
+            features,
+            live_months_list,
+            rebal_months,
+            fit_fn,
+        )
+
+        if live_preds:
+            self._oos_results['live'] = pd.concat(live_preds, ignore_index=True)
+
+            print(f"  LIVE: {len(self._oos_results['live']):,} predictions, "
+                  f"{self._oos_results['live']['date'].nunique()} months")
+
+        self._features = features
+        return self._oos_results
+
+    def _predict_period(self, df, features, pred_months, rebal_months, fit_fn):
+        results = []
+        current_params = None
+        t0 = time.time()
+
+        for i, T in enumerate(pred_months):
+            if (i % rebal_months == 0) or current_params is None:
+                # Sortering efter datum gör att TimeSeriesSplit följer tiden bättre.
+                train = (
+                    df.loc[df['date'] < T, features + ['fwd_ret', 'date']]
+                    .dropna()
+                    .sort_values('date')
+                )
+
+                if len(train) < 50:
+                    continue
+
+                try:
+                    params, info = fit_fn(
+                        train[features].values,
+                        train['fwd_ret'].values,
+                    )
+
+                    current_params = params
+
+                    coef_rec = {'date': T}
+                    for fname, cval in zip(features, params[1:]):
+                        coef_rec[fname] = cval
+
+                    self._coef_history.append(coef_rec)
+
+                    if i % 6 == 0:
+                        nz = info.get('n_nonzero', len(features))
+                        extra = ''
+
+                        if 'alpha' in info:
+                            extra += f", α={info['alpha']:.2e}"
+
+                        if 'l1_ratio' in info:
+                            extra += f", l1={info['l1_ratio']:.2f}"
+
+                        print(f"    {pd.Timestamp(T):%Y-%m}: "
+                              f"nonzero={nz}/{len(features)}{extra}, "
+                              f"n={len(train):,} ({time.time()-t0:.0f}s)")
+
+                except Exception as e:
+                    print(f"    Failed at {pd.Timestamp(T):%Y-%m}: {e}")
+                    continue
+
+            test = df.loc[df['date'] == T].dropna(subset=features + ['fwd_ret']).copy()
+
+            if len(test) < 5 or current_params is None:
+                continue
+
+            test['pred_ret'] = (
+                current_params[0]
+                + test[features].values @ current_params[1:]
+            )
+
+            test['actual_ret'] = test['fwd_ret']
+
+            results.append(
+                test[['stock_id', 'date', 'pred_ret', 'actual_ret']].copy()
+            )
+
+        return results
+
+    def build_portfolios(self, long_pct=20.0, short_pct=10.0,
+                         rebal_months=3, tcost_bps=50.0):
+        """
+        Bygger long-only- och long/short-portföljer från prediktionerna.
+
+        Aktier väljs som procentandel av månadens aktieuniversum.
+        Transaktionskostnader dras vid ombalansering.
+        """
+        if 'live' not in self._oos_results:
+            raise ValueError("Call run_oos() first.")
+
+        oos = self._oos_results['live']
+        dates = sorted(oos['date'].unique())
+        rebal_dates = set(dates[::rebal_months])
+
+        records = []
+
+        prev_longs = set()
+        prev_shorts = set()
+
+        longs = shorts = None
+
+        tcost_rate = tcost_bps / 10000.0
+        long_frac = long_pct / 100.0
+        short_frac = short_pct / 100.0
+
+        for d in dates:
+            month_data = oos[oos['date'] == d].dropna(subset=['pred_ret', 'actual_ret'])
+            n_avail = len(month_data)
+
+            n_long_today = max(int(round(n_avail * long_frac)), 5)
+            n_short_today = (
+                max(int(round(n_avail * short_frac)), 5)
+                if short_frac > 0
+                else 0
+            )
+
+            if n_avail < n_long_today:
+                continue
+
+            rebalanced = False
+            long_turnover = 0.0
+            short_turnover = 0.0
+
+            if d in rebal_dates or longs is None:
+                ranked = month_data.sort_values('pred_ret', ascending=False)
+
+                longs = set(ranked.head(n_long_today)['stock_id'])
+
+                if n_short_today > 0 and n_avail >= n_long_today + n_short_today:
+                    shorts = set(ranked.tail(n_short_today)['stock_id'])
+                else:
+                    shorts = set()
+
+                if prev_longs:
+                    n_for_norm = max(len(longs), len(prev_longs))
+                    long_turnover = (
+                        len(longs.symmetric_difference(prev_longs))
+                        / (2 * n_for_norm)
+                    )
+
+                if prev_shorts and n_short_today > 0:
+                    n_for_norm = max(len(shorts), len(prev_shorts))
+                    short_turnover = (
+                        len(shorts.symmetric_difference(prev_shorts))
+                        / (2 * n_for_norm)
+                    )
+
+                prev_longs = longs.copy()
+                prev_shorts = shorts.copy()
+                rebalanced = True
+
+            long_ret_gross = month_data[
+                month_data['stock_id'].isin(longs)
+            ]['actual_ret'].mean()
+
+            long_cost = long_turnover * tcost_rate if rebalanced else 0.0
+            long_ret_net = long_ret_gross - long_cost
+
+            if shorts:
+                short_ret_gross = month_data[
+                    month_data['stock_id'].isin(shorts)
+                ]['actual_ret'].mean()
+
+                short_cost = short_turnover * tcost_rate if rebalanced else 0.0
+
+                # Portföljen är 50% long och 50% short.
+                ls_ret_gross = 0.5 * long_ret_gross - 0.5 * short_ret_gross
+                ls_ret_net = ls_ret_gross - 0.5 * (long_cost + short_cost)
+
+            else:
+                short_ret_gross = np.nan
+                ls_ret_gross = np.nan
+                ls_ret_net = np.nan
+
+            records.append({
+                'date': d,
+                'long_ret': long_ret_gross,
+                'long_ret_net': long_ret_net,
+                'short_ret': short_ret_gross,
+                'ls_ret': ls_ret_gross,
+                'ls_ret_net': ls_ret_net,
+                'long_turnover': long_turnover,
+                'short_turnover': short_turnover,
+                'rebalanced': rebalanced,
+                'n_universe': n_avail,
+                'n_long_actual': len(longs),
+                'n_short_actual': len(shorts) if shorts else 0,
+            })
+
+        if records:
+            self._portfolios['live'] = pd.DataFrame(records)
+
+            avg_long = float(np.mean([r['n_long_actual'] for r in records]))
+            avg_short = float(np.mean([r['n_short_actual'] for r in records]))
+
+            print(f"  LIVE: {len(records)} portfolio months "
+                  f"(long={long_pct:.0f}%≈{avg_long:.0f} stocks, "
+                  f"short={short_pct:.0f}%≈{avg_short:.0f} stocks, "
+                  f"tcost = {tcost_bps:.0f} bps round-trip)")
+
+    def compute_metrics(self, use_ls=False, net=False, rf_series=None):
+        """
+        Beräknar prestationsmått för live-portföljen.
+        """
+        m = {}
+
+        if 'live' not in self._oos_results:
+            return m
+
+        oos = self._oos_results['live'].dropna(subset=['pred_ret', 'actual_ret'])
+
+        if len(oos) < 20:
+            return m
+
+        pred = oos['pred_ret'].values
+        actual = oos['actual_ret'].values
+        resid = actual - pred
+
+        n = len(actual)
+        k = len(self._features) if self._features else 1
+
+        mse = float(np.mean(resid ** 2))
+
+        m['MSE'] = mse
+        m['RMSE'] = float(np.sqrt(mse))
+        m['MAE'] = float(np.mean(np.abs(resid)))
+
+        ss_res = np.sum(resid ** 2)
+        ss_tot = np.sum((actual - actual.mean()) ** 2)
+
+        r2 = 1 - ss_res / ss_tot if ss_tot > 0 else 0.0
+
+        m['R2'] = float(r2)
+        m['Adj_R2'] = (
+            float(1 - (1 - r2) * (n - 1) / (n - k - 1))
+            if n > k + 1
+            else 0.0
+        )
+
+        if 'live' in self._portfolios:
+            p = self._portfolios['live']
+
+            base = 'ls_ret' if use_ls else 'long_ret'
+            ret_col = f'{base}_net' if net else base
+
+            sub = p[['date', ret_col]].dropna()
+            rets = sub[ret_col].values
+
+            if len(rets) > 0:
+                cum_ret = float(np.prod(1 + rets))
+                n_months = len(rets)
+
+                m['Ann_Return'] = cum_ret ** (12 / n_months) - 1
+                m['Volatility'] = float(np.std(rets, ddof=1) * np.sqrt(12))
+
+                if rf_series is not None and not use_ls:
+                    rf_aligned = (
+                        rf_series
+                        .reindex(pd.to_datetime(sub['date'].values), method='nearest')
+                        .fillna(0)
+                        .values
+                    )
+
+                    excess = rets - rf_aligned
+
+                    m['Mean_RF'] = float(rf_aligned.mean())
+
+                    excess_cum = float(np.prod(1 + excess))
+                    excess_ann = excess_cum ** (12 / n_months) - 1
+                    excess_vol = float(np.std(excess, ddof=1) * np.sqrt(12))
+
+                    m['Excess_Ann_Return'] = excess_ann
+                    m['Sharpe'] = excess_ann / excess_vol if excess_vol > 0 else 0.0
+
+                else:
+                    m['Sharpe'] = (
+                        m['Ann_Return'] / m['Volatility']
+                        if m['Volatility'] > 0
+                        else 0.0
+                    )
+
+                cum = np.cumprod(1 + rets)
+                peak = np.maximum.accumulate(cum)
+
+                m['Max_Drawdown'] = float(((cum - peak) / peak).min())
+                m['Hit_Rate'] = float(np.mean(rets > 0))
+                m['Months'] = float(n_months)
+                m['Turnover'] = float(p['rebalanced'].sum() / len(p))
+
+                rebal_rows = p[p['rebalanced']]
+
+                if len(rebal_rows) > 0:
+                    turn_col = 'long_turnover' if not use_ls else 'long_turnover'
+                    m['Avg_Rebal_Turnover'] = float(rebal_rows[turn_col].mean())
+
+                if 'n_long_actual' in p.columns:
+                    m['Avg_N_Long'] = float(p['n_long_actual'].mean())
+
+                if 'n_short_actual' in p.columns and use_ls:
+                    m['Avg_N_Short'] = float(p['n_short_actual'].mean())
+
+        # IC mäter sambandet mellan prediktion och faktisk avkastning per månad.
+        ics = []
+
+        for _, g in oos.groupby('date'):
+            if len(g) < 5:
+                continue
+
+            ic = g['pred_ret'].corr(g['actual_ret'])
+
+            if np.isfinite(ic):
+                ics.append(ic)
+
+        if ics:
+            m['Mean_IC'] = float(np.mean(ics))
+            m['IC_Std'] = float(np.std(ics))
+            m['IC_IR'] = (
+                float(np.mean(ics) / np.std(ics))
+                if np.std(ics) > 0
+                else 0.0
+            )
+            m['Pct_Positive_IC'] = float(np.mean(np.array(ics) > 0))
+            m['IC_Months'] = float(len(ics))
+
+        return m
+
+    def feature_importance(self, top_n=50):
+        """Rangordnar faktorer efter genomsnittlig absolut koefficient."""
+        if not self._coef_history:
+            return pd.DataFrame()
+
+        coef_df = pd.DataFrame(self._coef_history)
+        feature_cols = [c for c in coef_df.columns if c != 'date']
+
+        records = []
+
+        for f in feature_cols:
+            vals = coef_df[f].values
+            nonzero = vals[vals != 0]
+
+            records.append({
+                'factor': f.replace('z_', ''),
+                'mean_abs_coef': float(np.mean(np.abs(vals))),
+                'mean_coef': float(np.mean(vals)),
+                'survival_rate': float(np.mean(vals != 0) * 100),
+                'sign_consistency': (
+                    float(np.abs(np.mean(np.sign(nonzero))) * 100)
+                    if len(nonzero) > 0
+                    else 0.0
+                ),
+            })
+
+        return (
+            pd.DataFrame(records)
+            .sort_values('mean_abs_coef', ascending=False)
+            .reset_index(drop=True)
+            .head(top_n)
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 5. FAMA-FRENCH-ALFA
+# ═══════════════════════════════════════════════════════════════════════════
+
+def _newey_west_se(X, resid, n_lags=None):
+    """Beräknar Newey-West-standardfel."""
+    n, k = X.shape
+
+    if n_lags is None:
+        n_lags = int(np.floor(4 * (n / 100) ** (2 / 9)))
+
+    n_lags = max(n_lags, 1)
+
+    e = resid.reshape(-1, 1)
+    Xe = X * e
+
+    S = Xe.T @ Xe / n
+
+    for j in range(1, n_lags + 1):
+        w = 1 - j / (n_lags + 1)
+        gamma_j = Xe[j:].T @ Xe[:-j] / n
+        S += w * (gamma_j + gamma_j.T)
+
+    try:
+        XtX_inv = np.linalg.inv(X.T @ X / n)
+    except np.linalg.LinAlgError:
+        return np.full(k, np.nan)
+
+    V = XtX_inv @ S @ XtX_inv / n
+
+    return np.sqrt(np.diag(V))
+
+
+def _load_ff_factors(ff_path):
+    """
+    Läser in Fama-French-faktorer och kontrollerar om värdena är i procent
+    eller decimalform.
+    """
+    ff = pd.read_csv(ff_path, parse_dates=['date'])
+    ff['date'] = pd.to_datetime(ff['date'])
+    ff = ff.set_index('date').sort_index()
+
+    if 'MKT_RF' in ff.columns:
+        sample = ff['MKT_RF'].abs().median()
+
+        if sample > 1.0:
+            print(f"  FF file appears to be in PERCENT units "
+                  f"(MKT_RF median |val| = {sample:.2f}); converting to decimal.")
+
+            num_cols = ff.select_dtypes(include=[np.number]).columns
+            ff[num_cols] = ff[num_cols] / 100.0
+
+    ff = ff.rename(columns={'MKT_RF': 'MKT'})
+
+    return ff
+
+
+def run_alpha_test(model, ff_path, use_ls=True, net=False):
+    """
+    Kör alfa-test mot FF3, Carhart, FF5 och FF5+MOM.
+    """
+    if 'live' not in model._portfolios:
+        return None
+
+    port = model._portfolios['live']
+
+    base = 'ls_ret' if use_ls else 'long_ret'
+    ret_col = f'{base}_net' if net else base
+
+    if ret_col not in port.columns:
+        return None
+
+    port_ret = port.set_index('date')[ret_col]
+    port_ret.index = pd.to_datetime(port_ret.index)
+
+    ff = _load_ff_factors(ff_path)
+
+    # För long/short dras inte RF bort, eftersom avkastningen redan är excess return.
+    if use_ls:
+        port_excess = port_ret
+    else:
+        rf_series = ff['RF'].reindex(port_ret.index, method='nearest').fillna(0)
+        port_excess = port_ret - rf_series
+
+    common = port_excess.index.intersection(ff.index)
+
+    if len(common) < 12:
+        return None
+
+    y = port_excess.loc[common].values
+    ff_a = ff.loc[common].copy()
+
+    has_ff3 = 'SMB_FF3' in ff_a.columns and 'HML_FF3' in ff_a.columns
+    has_ff5 = 'SMB_FF5' in ff_a.columns and 'HML_FF5' in ff_a.columns
+    has_plain = 'SMB' in ff_a.columns and 'HML' in ff_a.columns
+
+    smb_3, hml_3 = (
+        ('SMB_FF3', 'HML_FF3') if has_ff3
+        else ('SMB', 'HML') if has_plain
+        else (None, None)
+    )
+
+    smb_5, hml_5 = (
+        ('SMB_FF5', 'HML_FF5') if has_ff5
+        else ('SMB', 'HML') if has_plain
+        else (None, None)
+    )
+
+    models = {}
+
+    if smb_3 and all(c in ff_a.columns for c in ['MKT', smb_3, hml_3]):
+        models['FF3'] = ['MKT', smb_3, hml_3]
+
+    if smb_3 and all(c in ff_a.columns for c in ['MKT', smb_3, hml_3, 'WML']):
+        models['Carhart'] = ['MKT', smb_3, hml_3, 'WML']
+
+    if smb_5 and all(c in ff_a.columns for c in ['MKT', smb_5, hml_5, 'RMW', 'CMA']):
+        models['FF5'] = ['MKT', smb_5, hml_5, 'RMW', 'CMA']
+
+    if smb_5 and all(c in ff_a.columns for c in ['MKT', smb_5, hml_5, 'WML', 'RMW', 'CMA']):
+        models['FF5_MOM'] = ['MKT', smb_5, hml_5, 'WML', 'RMW', 'CMA']
+
+    if not models:
+        return None
+
+    results = {}
+
+    for name, factor_names in models.items():
+        X = ff_a[factor_names].values
+        Xc = np.column_stack([np.ones(len(X)), X])
+
+        try:
+            beta, *_ = np.linalg.lstsq(Xc, y, rcond=None)
+        except np.linalg.LinAlgError:
+            continue
+
+        resid = y - Xc @ beta
+
+        n, k = Xc.shape
+        se = _newey_west_se(Xc, resid)
+
+        t_stats = beta / se
+        p_values = [
+            2 * (1 - scipy_stats.t.cdf(abs(t), df=n - k))
+            for t in t_stats
+        ]
+
+        ss_res = np.sum(resid ** 2)
+        ss_tot = np.sum((y - y.mean()) ** 2)
+
+        r2 = 1 - ss_res / ss_tot if ss_tot > 0 else 0
+
+        alpha_monthly = beta[0]
+        alpha_annual = (1 + alpha_monthly) ** 12 - 1
+
+        results[name] = {
+            'alpha_monthly': alpha_monthly,
+            'alpha_annual': alpha_annual,
+            'alpha_tstat': t_stats[0],
+            'alpha_pvalue': p_values[0],
+            'R2': r2,
+            'n_months': n,
+        }
+
+    return pd.DataFrame(results).T if results else None
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 6. ROBUSTHETSTEST
+# ═══════════════════════════════════════════════════════════════════════════
+
+DATA_START_DEFAULT = '2005-01-01'
+REBAL_DEFAULT = 3
 MIN_COVERAGE = 0.30
-
-DT_LIST  = [1, 3, 6, 12]
-REG_LIST = ['ols', 'elasticnet']
-N_LIST   = [100, 50, 25]
+TCOST_BPS_DEFAULT = 50.0
 
 RAW_FACTORS = [
     'BM', 'EP', 'CFP',
@@ -79,52 +1425,18 @@ INTERACT_SIGNALS = [
     'rate_change', 'ip_growth_yoy', 'unemployment_change',
 ]
 
-# ═══════════════════════════════════════════════════════════
-# HELPERS
-# ═══════════════════════════════════════════════════════════
-
-def build_interactions_on_window(panel, base_factors, signals, train_end_date):
-    """Build interactions using ONLY training-period macro stats."""
-    interaction_cols = []
-    fac_z_cols = {}
-
-    for fac in base_factors:
-        if fac not in panel.columns:
-            continue
-        fac_z = f'_fz_{fac}'
-        grouped = panel.groupby('date')[fac]
-        panel[fac_z] = ((panel[fac] - grouped.transform('mean'))
-                        / grouped.transform('std'))
-        panel[fac_z] = panel[fac_z].replace([np.inf, -np.inf], np.nan).fillna(0)
-        fac_z_cols[fac] = fac_z
-
-    train_mask = panel['date'] < train_end_date
-    for signal in signals:
-        if signal not in panel.columns:
-            continue
-        train_monthly = panel[train_mask].groupby('date')[signal].first()
-        ts_mean = train_monthly.mean()
-        ts_std = train_monthly.std()
-        if ts_std < 1e-10 or pd.isna(ts_std):
-            continue
-
-        sig_std = f'_ss_{signal}'
-        panel[sig_std] = (panel[signal] - ts_mean) / ts_std
-        panel[sig_std] = panel[sig_std].fillna(0)
-
-        for fac, fac_z in fac_z_cols.items():
-            name = f'{signal}_x_{fac}'
-            panel[name] = panel[sig_std] * panel[fac_z]
-            interaction_cols.append(name)
-
-        panel.drop(columns=[sig_std], inplace=True)
-
-    panel.drop(columns=list(fac_z_cols.values()), inplace=True, errors='ignore')
-    return panel, interaction_cols
+PORTFOLIO_VARIANTS = [
+    # Portföljerna anges som procent av aktieuniversumet.
+    # 5%-portföljerna tas bort eftersom de blir för koncentrerade.
+    (20.0, 0.0, False, 'LO20pct'),
+    (10.0, 0.0, False, 'LO10pct'),
+    (20.0, 20.0, True, 'LS20pct'),
+    (10.0, 10.0, True, 'LS10pct'),
+]
 
 
-def generate_windows(total_months=240, step_months=12, data_start='2005-01-01'):
-    """Generate rolling windows with 1-year step and 60/40 train/live split."""
+def generate_windows(total_months, step_months=12, data_start=DATA_START_DEFAULT):
+    """Skapar rullande fönster med 60/40 train/live-delning."""
     windows = []
     start_ts = pd.Timestamp(data_start)
 
@@ -134,11 +1446,13 @@ def generate_windows(total_months=240, step_months=12, data_start='2005-01-01'):
 
         for i in range(n_windows):
             offset_months = i * step_months
+
             w_start = start_ts + pd.DateOffset(months=offset_months)
             w_end = w_start + pd.DateOffset(months=span_months)
 
             train_months = int(round(span_months * 0.60))
             live_months = span_months - train_months
+
             end_label = w_end - pd.DateOffset(months=1)
 
             windows.append({
@@ -148,42 +1462,87 @@ def generate_windows(total_months=240, step_months=12, data_start='2005-01-01'):
                 'end_date': w_end,
                 'train_months': train_months,
                 'live_months': live_months,
-                'label': f"{span_years}yr_w{i+1}_{w_start.strftime('%Y%m')}-{end_label.strftime('%Y%m')}",
+                'label': f"{span_years}yr_w{i+1}_"
+                         f"{w_start.strftime('%Y%m')}-{end_label.strftime('%Y%m')}",
             })
+
     return windows
 
 
-def filter_panel_to_window(panel, start_date, end_date):
-    return panel[(panel['date'] >= start_date) & (panel['date'] < end_date)].copy()
+def load_rf_series(ff_path):
+    """Läser in riskfri ränta från Fama-French-filen."""
+    if ff_path is None:
+        return None
+
+    try:
+        ff = _load_ff_factors(ff_path)
+
+        if 'RF' not in ff.columns:
+            return None
+
+        return ff['RF']
+
+    except Exception as e:
+        print(f"  WARNING: could not load RF from {ff_path}: {e}")
+        return None
 
 
-def run_single_fit(panel, features, dt, reg_type, train_months, live_months):
-    """Run one expanding-window fit. Returns (model, valid_features) or (None, None)."""
-    model = ExpandingOOSModel()
-    model._panel = panel.copy()
+def _set_fwd_ret(panel, dt):
+    """
+    Sätter målvariabeln. I huvudtestet används dt=1.
+    """
+    panel = panel.copy()
+
+    if dt == 1:
+        panel['fwd_ret'] = panel.groupby('stock_id')['ret'].shift(-1)
+
+    else:
+        rolled = (
+            panel.groupby('stock_id', group_keys=False)['ret']
+            .apply(lambda x: np.log1p(x).rolling(dt, min_periods=dt).sum().shift(-dt))
+        )
+
+        panel['fwd_ret'] = np.exp(rolled.values) - 1
+
+    return panel
+
+
+def _run_single_fit(panel, features, dt, reg_type, train_months, live_months,
+                    rebal=REBAL_DEFAULT):
+    """Kör en modellpassning för ett fönster."""
+    panel = _set_fwd_ret(panel, dt)
+
+    model = FactorModel()
+    model._panel = panel
     model.dt = dt
-    model._panel['fwd_ret'] = model._panel.groupby('stock_id')['ret'].shift(-dt)
 
-    all_dates = sorted(model._panel['date'].unique())
+    all_dates = sorted(panel['date'].unique())
+
     if len(all_dates) <= train_months:
         return None, None
 
     train_end_idx = min(train_months, len(all_dates) - 1)
     train_end_date = all_dates[train_end_idx]
 
-    train_data = model._panel[model._panel['date'] < train_end_date]
-    valid = [f for f in features if f in train_data.columns
-             and train_data[f].notna().mean() >= MIN_COVERAGE]
+    train_data = panel[panel['date'] < train_end_date]
+
+    valid = [
+        f for f in features
+        if f in train_data.columns and train_data[f].notna().mean() >= MIN_COVERAGE
+    ]
+
     if len(valid) < 2:
         return None, None
 
     model.parametres = valid
-    model.VIX_FACTORS = []
-    model.FRED_PAIRS = []
 
     try:
-        model.run_oos(reg_type=reg_type, val_months=0,
-                      live_months=live_months, rebal_months=REBAL)
+        model.run_oos(
+            reg_type=reg_type,
+            live_months=live_months,
+            rebal_months=rebal,
+        )
+
     except Exception as e:
         print(f"      run_oos FAIL: {e}")
         return None, None
@@ -191,400 +1550,507 @@ def run_single_fit(panel, features, dt, reg_type, train_months, live_months):
     return model, valid
 
 
-def _get_portfolio_rets(model, use_ls=False):
-    """Return live portfolio monthly returns for the selected portfolio type."""
-    if 'live' not in model._portfolios:
+def _evaluate_portfolio(model, long_pct, short_pct, use_ls, ff_path,
+                        tcost_bps=TCOST_BPS_DEFAULT, rf_series=None):
+    """Bygger portfölj och räknar ut brutto- och nettomått."""
+    try:
+        model.build_portfolios(
+            long_pct=long_pct,
+            short_pct=short_pct,
+            rebal_months=REBAL_DEFAULT,
+            tcost_bps=tcost_bps,
+        )
+
+    except Exception:
         return None
+
+    gross = model.compute_metrics(use_ls=use_ls, net=False, rf_series=rf_series)
+    net = model.compute_metrics(use_ls=use_ls, net=True, rf_series=rf_series)
+
+    if not gross or gross.get('Months', 0) < 6:
+        return None
+
     p = model._portfolios['live']
-    ret_col = 'ls_ret' if use_ls else 'long_ret'
-    if ret_col not in p.columns:
-        return None
-    rets = pd.to_numeric(p[ret_col], errors='coerce').dropna()
-    return rets if len(rets) > 0 else None
 
+    base = 'ls_ret' if use_ls else 'long_ret'
 
-def evaluate_portfolio(model, n_long, n_short, use_ls):
-    """Build portfolio and compute metrics + alpha + monthly return diagnostics."""
-    try:
-        model.build_portfolios(n_long=n_long, n_short=n_short, rebal_months=REBAL)
-    except Exception:
-        return None
+    rets_gross = pd.to_numeric(p[base], errors='coerce').dropna()
+    rets_net = pd.to_numeric(p[f'{base}_net'], errors='coerce').dropna()
 
-    metrics = model.compute_metrics('live', use_ls=use_ls)
-    if not metrics or metrics.get('Months', 0) < 6:
-        return None
+    out = {
+        'sharpe': gross.get('Sharpe'),
+        'ann_return': gross.get('Ann_Return'),
+        'excess_ann_return': gross.get('Excess_Ann_Return'),
+        'mean_monthly_return': float(rets_gross.mean()) if len(rets_gross) else None,
+        'median_monthly_return': float(rets_gross.median()) if len(rets_gross) else None,
+        'volatility': gross.get('Volatility'),
+        'max_drawdown': gross.get('Max_Drawdown'),
+        'hit_rate': gross.get('Hit_Rate'),
+        'mean_ic': gross.get('Mean_IC'),
+        'months': gross.get('Months'),
+        'r2': gross.get('R2'),
+        'rmse': gross.get('RMSE'),
+        'avg_rebal_turnover': gross.get('Avg_Rebal_Turnover'),
+        'avg_n_long': gross.get('Avg_N_Long'),
+        'avg_n_short': gross.get('Avg_N_Short'),
+        'mean_rf': gross.get('Mean_RF'),
 
-    rets = _get_portfolio_rets(model, use_ls=use_ls)
-    mean_monthly_return = float(rets.mean()) if rets is not None else None
-    median_monthly_return = float(rets.median()) if rets is not None else None
-
-    oos = model._oos_results.get('live')
-    covariance = None
-    if oos is not None:
-        oos = oos.dropna(subset=['pred_ret', 'actual_ret'])
-        if len(oos) >= 2:
-            covariance = float(np.cov(oos['pred_ret'], oos['actual_ret'], ddof=1)[0, 1])
-
-    alpha_ann = alpha_t = alpha_p = None
-    try:
-        alpha_df = run_alpha_test(model, period='live', use_ls=use_ls, ff_path=FF_PATH)
-        if alpha_df is not None and 'FF5_MOM' in alpha_df.index:
-            alpha_ann = alpha_df.loc['FF5_MOM', 'alpha_annual']
-            alpha_t = alpha_df.loc['FF5_MOM', 'alpha_tstat']
-            alpha_p = alpha_df.loc['FF5_MOM', 'alpha_pvalue']
-    except Exception:
-        pass
-
-    return {
-        'sharpe': metrics.get('Sharpe'),
-        'ann_return': metrics.get('Ann_Return'),
-        'mean_monthly_return': mean_monthly_return,
-        'median_monthly_return': median_monthly_return,
-        'volatility': metrics.get('Volatility'),
-        'max_drawdown': metrics.get('Max_Drawdown'),
-        'hit_rate': metrics.get('Hit_Rate'),
-        'mean_ic': metrics.get('Mean_IC'),
-        'months': metrics.get('Months'),
-        'r2': metrics.get('R2'),
-        'rmse': metrics.get('RMSE'),
-        'covariance': covariance,
-        'alpha_ann': alpha_ann,
-        'alpha_t': alpha_t,
-        'alpha_p': alpha_p,
+        'sharpe_net': net.get('Sharpe'),
+        'ann_return_net': net.get('Ann_Return'),
+        'excess_ann_return_net': net.get('Excess_Ann_Return'),
+        'mean_monthly_return_net': float(rets_net.mean()) if len(rets_net) else None,
+        'volatility_net': net.get('Volatility'),
+        'max_drawdown_net': net.get('Max_Drawdown'),
     }
 
+    if model._oos_results.get('live') is not None:
+        oos = model._oos_results['live'].dropna(subset=['pred_ret', 'actual_ret'])
 
-def get_top_features(model, top_n=10):
-    """Extract top features by |mean coef|."""
+        if len(oos) >= 2:
+            out['covariance'] = float(
+                np.cov(oos['pred_ret'], oos['actual_ret'], ddof=1)[0, 1]
+            )
+
+    for label, net_flag in [('', False), ('_net', True)]:
+        try:
+            adf = run_alpha_test(
+                model,
+                ff_path=ff_path,
+                use_ls=use_ls,
+                net=net_flag,
+            )
+
+            if adf is not None and 'FF5_MOM' in adf.index:
+                out[f'alpha_ann{label}'] = adf.loc['FF5_MOM', 'alpha_annual']
+                out[f'alpha_t{label}'] = adf.loc['FF5_MOM', 'alpha_tstat']
+                out[f'alpha_p{label}'] = adf.loc['FF5_MOM', 'alpha_pvalue']
+
+            else:
+                out[f'alpha_ann{label}'] = None
+                out[f'alpha_t{label}'] = None
+                out[f'alpha_p{label}'] = None
+
+        except Exception:
+            out[f'alpha_ann{label}'] = None
+            out[f'alpha_t{label}'] = None
+            out[f'alpha_p{label}'] = None
+
+    return out
+
+
+def _get_top_features(model, top_n=10):
+    """Tar fram de viktigaste faktorerna enligt koefficienterna."""
     feat = {}
-    if not hasattr(model, '_coef_history') or not model._coef_history:
+
+    if not model._coef_history:
         return feat
-    coef_df = pd.DataFrame(model._coef_history).drop(
-        columns=['date', 'period'], errors='ignore')
+
+    coef_df = pd.DataFrame(model._coef_history).drop(columns=['date'], errors='ignore')
+
     if len(coef_df) == 0:
         return feat
 
     abs_mean = coef_df.abs().mean().sort_values(ascending=False)
+
     for rank, (fname, val) in enumerate(abs_mean.head(top_n).items(), 1):
-        survival = (coef_df[fname].abs() > 1e-8).mean()
-        feat[f"feat_{rank}_name"] = fname
-        feat[f"feat_{rank}_abscoef"] = float(val)
-        feat[f"feat_{rank}_survival"] = float(survival)
+        survival = float((coef_df[fname].abs() > 1e-8).mean())
+
+        feat[f'feat_{rank}_name'] = fname
+        feat[f'feat_{rank}_abscoef'] = float(val)
+        feat[f'feat_{rank}_survival'] = survival
+
     return feat
 
 
-# ═══════════════════════════════════════════════════════════
-# LOAD DATA
-# ═══════════════════════════════════════════════════════════
-print("=" * 70)
-print("  LOADING DATA")
-print("=" * 70)
+def run_robustness_grid(crsp_path, compustat_path, ff_path,
+                        macro_path=None, vix_path=None, vvix_path=None,
+                        fg_path=None, sp500_path=None,
+                        dt_list=(1,),
+                        reg_list=('ols', 'elasticnet'),
+                        data_start=DATA_START_DEFAULT,
+                        tcost_bps=TCOST_BPS_DEFAULT,
+                        out_dir='Results'):
+    """
+    Kör robusthetstestet och sparar resultaten som CSV-filer.
+    """
+    print("=" * 70)
+    print("  LOADING DATA")
+    print("=" * 70)
 
-base_model = ExpandingOOSModel()
-base_model.load_data(CRSP, COMP, MACRO, VIX, VVIX, FG, sp500_path=SP500)
-full_panel = base_model._panel.copy()
+    base_model = FactorModel()
 
-# Exclude 2004
-full_panel = full_panel[full_panel['date'] >= pd.Timestamp(DATA_START)].copy()
-all_dates = sorted(full_panel['date'].unique())
-print(f"\n  Panel after excluding 2004: {all_dates[0]:%Y-%m} to {all_dates[-1]:%Y-%m} "
-      f"({len(all_dates)} months)")
+    base_model.load_data(
+        crsp_path,
+        compustat_path,
+        macro_path=macro_path,
+        vix_path=vix_path,
+        vvix_path=vvix_path,
+        fg_path=fg_path,
+        sp500_path=sp500_path,
+    )
 
-raw_available = [f for f in RAW_FACTORS if f in full_panel.columns]
-print(f"  Raw factors available: {len(raw_available)} / {len(RAW_FACTORS)}")
+    full_panel = base_model._panel.copy()
+    full_panel = full_panel[full_panel['date'] >= pd.Timestamp(data_start)].copy()
 
-grp_panel_base = full_panel.copy()
-grp_panel_base, grp_cols = build_grouped_factors(grp_panel_base)
-print(f"  Grouped factors: {len(grp_cols)}")
+    all_dates = sorted(full_panel['date'].unique())
 
-CONFIGS = {
-    'raw_22':                  {'features': raw_available},
-    'raw_interactions_198':    {'features': None},
-    'grouped_8':               {'features': grp_cols},
-    'grouped_interactions_72': {'features': None},
-}
+    print(f"\n  Panel: {all_dates[0]:%Y-%m} to {all_dates[-1]:%Y-%m} "
+          f"({len(all_dates)} months)")
 
-PORTFOLIO_VARIANTS = [
-    (100, 0,   False, 'LO100'),
-    (50,  0,   False, 'LO50'),
-    (25,  0,   False, 'LO25'),
-    (100, 100, True,  'LS100'),
-    (50,  50,  True,  'LS50'),
-    (25,  25,  True,  'LS25'),
-]
+    raw_available = [f for f in RAW_FACTORS if f in full_panel.columns]
 
-windows = generate_windows(total_months=len(all_dates), step_months=12, data_start=DATA_START)
-total_fits = len(windows) * len(CONFIGS) * len(REG_LIST) * len(DT_LIST)
-total_versions = total_fits * len(PORTFOLIO_VARIANTS)
+    print(f"  Raw factors available: {len(raw_available)} / {len(RAW_FACTORS)}")
 
-print(f"\n  Windows: {len(windows)}")
-for span in [5, 10, 15, 20]:
-    n = len([w for w in windows if w['window_years'] == span])
-    print(f"    {span}yr: {n} windows")
-print(f"  Configs: {list(CONFIGS.keys())}")
-print(f"  Regressions: {REG_LIST}")
-print(f"  DT values: {DT_LIST}")
-print(f"  Portfolio variants: {[v[3] for v in PORTFOLIO_VARIANTS]}")
-print(f"  Model fits: {total_fits}")
-print(f"  Total versions: {total_versions}")
+    grp_panel_base = full_panel.copy()
+    grp_panel_base, grp_cols = build_grouped_factors(grp_panel_base)
 
-# ═══════════════════════════════════════════════════════════
-# RUN ALL TESTS
-# ═══════════════════════════════════════════════════════════
-print(f"\n{'█' * 70}")
-print(f"  RUNNING {total_fits} FITS → {total_versions} VERSIONS")
-print(f"{'█' * 70}")
+    print(f"  Grouped factors: {len(grp_cols)}")
 
-all_results = []
-elasticnet_feat_importance = []
-fit_num = 0
-version_num = 0
-t_total = time.time()
+    rf_series = load_rf_series(ff_path)
 
-for w in windows:
-    windowed_raw = filter_panel_to_window(full_panel, w['start_date'], w['end_date'])
-    windowed_grp = filter_panel_to_window(grp_panel_base, w['start_date'], w['end_date'])
+    if rf_series is not None:
+        print(f"  RF series: {len(rf_series)} months, "
+              f"mean = {rf_series.mean()*12:.2%}/yr (annualised)")
+    else:
+        print("  RF series: not available — Sharpe will use raw return / vol")
 
-    if len(windowed_raw) == 0:
-        continue
-
-    w_dates = sorted(windowed_raw['date'].unique())
-    train_end_idx = min(w['train_months'], len(w_dates) - 1)
-    train_end_date = w_dates[train_end_idx]
-
-    windowed_raw_int = windowed_raw.copy()
-    windowed_raw_int, raw_int_cols = build_interactions_on_window(
-        windowed_raw_int, raw_available, INTERACT_SIGNALS, train_end_date)
-
-    windowed_grp_int = windowed_grp.copy()
-    windowed_grp_int, grp_int_cols = build_interactions_on_window(
-        windowed_grp_int, grp_cols, INTERACT_SIGNALS, train_end_date)
-
-    window_configs = {
-        'raw_22':                  (windowed_raw, raw_available),
-        'raw_interactions_198':    (windowed_raw_int, raw_int_cols),
-        'grouped_8':               (windowed_grp, grp_cols),
-        'grouped_interactions_72': (windowed_grp_int, grp_int_cols),
+    # Sex modeller testas: råa/grupperade faktorer, med och utan interaktioner.
+    configs = {
+        'raw_22': raw_available,
+        'raw_interactions_only': None,
+        'raw_plus_interactions': None,
+        'grouped_8': grp_cols,
+        'grouped_interactions_only': None,
+        'grouped_plus_interactions': None,
     }
 
-    for dt in DT_LIST:
-        for config_name, (panel, features) in window_configs.items():
-            for reg in REG_LIST:
-                fit_num += 1
-                fit_name = f"{config_name}_{reg}_dt{dt}_{w['label']}"
+    windows = generate_windows(
+        total_months=len(all_dates),
+        step_months=12,
+        data_start=data_start,
+    )
 
-                if fit_num % 100 == 1 or fit_num <= 3:
-                    print(f"\n  [{fit_num}/{total_fits}] {fit_name}")
+    total_fits = len(windows) * len(configs) * len(reg_list) * len(dt_list)
+    total_versions = total_fits * len(PORTFOLIO_VARIANTS)
 
-                t0 = time.time()
-                model, valid_feats = run_single_fit(
-                    panel, features, dt, reg, w['train_months'], w['live_months']
-                )
-                if model is None:
-                    continue
+    print(f"\n  Windows: {len(windows)}")
 
-                elapsed_fit = time.time() - t0
-                top_feats = get_top_features(model)
+    for span in [5, 10, 15, 20]:
+        n = len([w for w in windows if w['window_years'] == span])
+        print(f"    {span}yr: {n} windows")
 
-                # Save ElasticNet feature importance / survival for ALL configs
-                if reg == 'elasticnet':
-                    print(f"\n  {'=' * 90}")
-                    print(f"  ELASTICNET FEATURE IMPORTANCE — {config_name} — dt={dt} — {w['label']}")
-                    print(f"  {'=' * 90}")
-                    ranking = model.feature_importance(top_n=max(len(valid_feats), 1))
-                    if isinstance(ranking, pd.DataFrame) and len(ranking) > 0:
-                        ranking = ranking.copy()
-                        ranking['config'] = config_name
-                        ranking['dt'] = dt
-                        ranking['window_label'] = w['label']
-                        ranking['window_years'] = w['window_years']
-                        ranking['window_idx'] = w['window_idx']
-                        elasticnet_feat_importance.append(ranking)
+    print(f"  Configs: {list(configs.keys())}")
+    print(f"  Regressions: {list(reg_list)}")
+    print(f"  DT values: {list(dt_list)}")
+    print(f"  Portfolio variants: {[v[3] for v in PORTFOLIO_VARIANTS]}")
+    print(f"  Transaction cost: {tcost_bps:.0f} bps round-trip")
+    print(f"  Model fits: {total_fits}")
+    print(f"  Total versions: {total_versions}")
 
-                # Evaluate all 6 portfolio variants
-                for n_long, n_short, use_ls, port_label in PORTFOLIO_VARIANTS:
-                    version_num += 1
-                    test_name = f"{fit_name}_{port_label}"
+    print(f"\n{'█' * 70}")
+    print(f"  RUNNING {total_fits} FITS → {total_versions} VERSIONS")
+    print(f"{'█' * 70}")
 
-                    port_metrics = evaluate_portfolio(model, n_long, n_short, use_ls)
-                    if port_metrics is None:
+    all_results = []
+    elasticnet_feat = []
+
+    fit_num = 0
+    t_total = time.time()
+
+    for w in windows:
+        windowed_raw = full_panel[
+            (full_panel['date'] >= w['start_date'])
+            & (full_panel['date'] < w['end_date'])
+        ].copy()
+
+        windowed_grp = grp_panel_base[
+            (grp_panel_base['date'] >= w['start_date'])
+            & (grp_panel_base['date'] < w['end_date'])
+        ].copy()
+
+        if len(windowed_raw) == 0:
+            continue
+
+        w_dates = sorted(windowed_raw['date'].unique())
+        train_end_idx = min(w['train_months'], len(w_dates) - 1)
+        train_end_date = w_dates[train_end_idx]
+
+        windowed_raw_int, raw_int_cols = build_interactions_on_window(
+            windowed_raw.copy(),
+            raw_available,
+            INTERACT_SIGNALS,
+            train_end_date,
+        )
+
+        windowed_grp_int, grp_int_cols = build_interactions_on_window(
+            windowed_grp.copy(),
+            grp_cols,
+            INTERACT_SIGNALS,
+            train_end_date,
+        )
+
+        window_configs = {
+            'raw_22': (windowed_raw, raw_available),
+            'raw_interactions_only': (windowed_raw_int, raw_int_cols),
+            'raw_plus_interactions': (windowed_raw_int, raw_available + raw_int_cols),
+            'grouped_8': (windowed_grp, grp_cols),
+            'grouped_interactions_only': (windowed_grp_int, grp_int_cols),
+            'grouped_plus_interactions': (windowed_grp_int, grp_cols + grp_int_cols),
+        }
+
+        for dt in dt_list:
+            for config_name, (panel, features) in window_configs.items():
+                for reg in reg_list:
+                    fit_num += 1
+
+                    fit_name = f"{config_name}_{reg}_dt{dt}_{w['label']}"
+
+                    if fit_num % 100 == 1 or fit_num <= 3:
+                        print(f"\n  [{fit_num}/{total_fits}] {fit_name}")
+
+                    t0 = time.time()
+
+                    model, valid = _run_single_fit(
+                        panel,
+                        features,
+                        dt,
+                        reg,
+                        w['train_months'],
+                        w['live_months'],
+                    )
+
+                    if model is None:
                         continue
 
-                    result = {
-                        'test_name': test_name,
-                        'config': config_name,
-                        'regression': reg,
-                        'dt': dt,
-                        'window_years': w['window_years'],
-                        'window_idx': w['window_idx'],
-                        'window_label': w['label'],
-                        'train_months': w['train_months'],
-                        'live_months': w['live_months'],
-                        'portfolio': port_label,
-                        'n_long': n_long,
-                        'n_short': n_short,
-                        'use_ls': use_ls,
-                        'n_features': len(valid_feats),
-                        'elapsed_sec': elapsed_fit,
-                    }
-                    result.update(port_metrics)
-                    result.update(top_feats)
-                    all_results.append(result)
+                    elapsed_fit = time.time() - t0
+                    top_feats = _get_top_features(model)
 
-                    if MLFLOW_OK:
-                        try:
-                            mlflow.set_experiment(EXPERIMENT_NAME)
-                            with mlflow.start_run(run_name=test_name):
-                                mlflow.set_tag('config', config_name)
-                                mlflow.set_tag('regression', reg)
-                                mlflow.set_tag('window', w['label'])
-                                mlflow.set_tag('portfolio', port_label)
-                                mlflow.set_tag(
-                                    'alpha_significant',
-                                    'YES' if port_metrics.get('alpha_p') is not None and port_metrics['alpha_p'] < 0.05 else 'no'
-                                )
+                    if reg == 'elasticnet':
+                        ranking = model.feature_importance(top_n=max(len(valid), 1))
 
-                                mlflow.log_param('dt', dt)
-                                mlflow.log_param('regression', reg)
-                                mlflow.log_param('config_name', config_name)
-                                mlflow.log_param('portfolio', port_label)
-                                mlflow.log_param('n_long', n_long)
-                                mlflow.log_param('n_short', n_short)
-                                mlflow.log_param('use_ls', use_ls)
-                                mlflow.log_param('window_years', w['window_years'])
-                                mlflow.log_param('window_idx', w['window_idx'])
-                                mlflow.log_param('train_months', w['train_months'])
-                                mlflow.log_param('live_months', w['live_months'])
-                                mlflow.log_param('n_features', len(valid_feats))
+                        if isinstance(ranking, pd.DataFrame) and len(ranking) > 0:
+                            ranking = ranking.copy()
+                            ranking['config'] = config_name
+                            ranking['dt'] = dt
+                            ranking['window_label'] = w['label']
+                            ranking['window_years'] = w['window_years']
+                            ranking['window_idx'] = w['window_idx']
+                            elasticnet_feat.append(ranking)
 
-                                for k in [
-                                    'sharpe', 'ann_return', 'mean_monthly_return', 'median_monthly_return',
-                                    'volatility', 'max_drawdown', 'hit_rate', 'mean_ic',
-                                    'months', 'r2', 'rmse', 'covariance'
-                                ]:
-                                    v = port_metrics.get(k)
-                                    if v is not None and np.isfinite(v):
-                                        mlflow.log_metric(k, float(v))
+                    for long_pct, short_pct, use_ls, port_label in PORTFOLIO_VARIANTS:
+                        port_metrics = _evaluate_portfolio(
+                            model,
+                            long_pct,
+                            short_pct,
+                            use_ls,
+                            ff_path=ff_path,
+                            tcost_bps=tcost_bps,
+                            rf_series=rf_series,
+                        )
 
-                                if port_metrics.get('alpha_ann') is not None:
-                                    mlflow.log_metric('alpha_annual', float(port_metrics['alpha_ann']))
-                                    mlflow.log_metric('alpha_tstat', float(port_metrics['alpha_t']))
-                                    mlflow.log_metric('alpha_pvalue', float(port_metrics['alpha_p']))
+                        if port_metrics is None:
+                            continue
 
-                                for i in range(1, 6):
-                                    fn = top_feats.get(f'feat_{i}_name')
-                                    fc = top_feats.get(f'feat_{i}_abscoef')
-                                    fs = top_feats.get(f'feat_{i}_survival')
-                                    if fn is not None and fc is not None:
-                                        mlflow.set_tag(f'feat_{i}', fn)
-                                        mlflow.log_metric(f'feat_{i}_abscoef', float(fc))
-                                        if fs is not None:
-                                            mlflow.log_metric(f'feat_{i}_survival', float(fs))
-                        except Exception:
-                            pass
+                        result = {
+                            'test_name': f"{fit_name}_{port_label}",
+                            'config': config_name,
+                            'regression': reg,
+                            'dt': dt,
+                            'window_years': w['window_years'],
+                            'window_idx': w['window_idx'],
+                            'window_label': w['label'],
+                            'train_months': w['train_months'],
+                            'live_months': w['live_months'],
+                            'portfolio': port_label,
+                            'long_pct': long_pct,
+                            'short_pct': short_pct,
+                            'use_ls': use_ls,
+                            'n_features': len(valid),
+                            'tcost_bps': tcost_bps,
+                            'elapsed_sec': elapsed_fit,
+                        }
 
-                if fit_num % 100 == 0:
-                    elapsed_so_far = time.time() - t_total
-                    fits_per_sec = fit_num / elapsed_so_far
-                    remaining = (total_fits - fit_num) / fits_per_sec / 3600
-                    print(f"  ... {fit_num}/{total_fits} fits, "
-                          f"{len(all_results)} versions, "
-                          f"{elapsed_so_far/3600:.1f}h elapsed, "
-                          f"~{remaining:.1f}h remaining")
+                        result.update(port_metrics)
+                        result.update(top_feats)
 
-elapsed_total = time.time() - t_total
+                        all_results.append(result)
 
-# ═══════════════════════════════════════════════════════════
-# RESULTS
-# ═══════════════════════════════════════════════════════════
-print(f"\n\n{'█' * 70}")
-print(f"  COMPLETED: {len(all_results)} versions in {elapsed_total/3600:.1f} hours")
-print(f"{'█' * 70}")
+                    if fit_num % 100 == 0:
+                        elapsed_so_far = time.time() - t_total
+                        fits_per_sec = fit_num / elapsed_so_far
+                        remaining = (total_fits - fit_num) / fits_per_sec / 3600
 
-results_df = pd.DataFrame(all_results)
+                        print(f"  ... {fit_num}/{total_fits} fits, "
+                              f"{len(all_results)} versions, "
+                              f"{elapsed_so_far/3600:.1f}h elapsed, "
+                              f"~{remaining:.1f}h remaining")
 
-if len(results_df) == 0:
-    print("\nNo valid results generated.")
-else:
+    elapsed_total = time.time() - t_total
+
+    print(f"\n\n{'█' * 70}")
+    print(f"  COMPLETED: {len(all_results)} versions in {elapsed_total/3600:.1f} hours")
+    print(f"{'█' * 70}")
+
+    results_df = pd.DataFrame(all_results)
+
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+
+    if len(results_df):
+        results_df.to_csv(out_path / "final_results.csv", index=False)
+        print(f"\nResults saved to {out_path / 'final_results.csv'}")
+        _print_summary_tables(results_df)
+
+    if elasticnet_feat:
+        feat_df = pd.concat(elasticnet_feat, ignore_index=True)
+        feat_df.to_csv(out_path / "elasticnet_feat_importance.csv", index=False)
+
+        print(f"ElasticNet feature importance saved to "
+              f"{out_path / 'elasticnet_feat_importance.csv'}")
+
+    print(f"Total time: {elapsed_total/3600:.1f} hours")
+    print(f"Fits: {fit_num}")
+    print(f"Versions: {len(all_results)}")
+
+    return results_df
+
+
+def _print_summary_tables(df):
+    """Skriver ut sammanfattande tabeller."""
     print(f"\n{'=' * 80}")
-    print("  BY CONFIG (all portfolios, all settings)")
+    print("  BY CONFIG (gross, all portfolios)")
     print(f"{'=' * 80}")
-    for cfg, sub in results_df.groupby('config'):
+
+    for cfg, sub in df.groupby('config'):
         sig = int((sub['alpha_p'] < 0.05).sum()) if 'alpha_p' in sub.columns else 0
-        avg_alpha = sub['alpha_ann'].mean() if 'alpha_ann' in sub.columns else np.nan
-        avg_t = sub['alpha_t'].mean() if 'alpha_t' in sub.columns else np.nan
-        avg_ann = sub['ann_return'].mean() if 'ann_return' in sub.columns else np.nan
+
         print(f"\n  {cfg}  (n={len(sub)})")
-        print(f"    Significant: {sig}/{len(sub)} ({100*sig/len(sub):.0f}%)")
-        print(f"    Avg Sharpe: {sub['sharpe'].mean():.3f}  "
-              f"Avg annual return: {100*avg_ann:+.1f}%  "
-              f"Avg α: {100*avg_alpha:+.1f}%  Avg t: {avg_t:+.2f}")
+        print(f"    Significant α: {sig}/{len(sub)} ({100*sig/len(sub):.0f}%)")
+        print(f"    Avg Sharpe (gross): {sub['sharpe'].mean():.3f}  "
+              f"AR (gross): {100*sub['ann_return'].mean():+.1f}%  "
+              f"α (gross): {100*sub['alpha_ann'].mean():+.1f}%  "
+              f"t: {sub['alpha_t'].mean():+.2f}")
+
+        if 'sharpe_net' in sub.columns:
+            print(f"    Avg Sharpe (net):   {sub['sharpe_net'].mean():.3f}  "
+                  f"AR (net):   {100*sub['ann_return_net'].mean():+.1f}%  "
+                  f"α (net):   {100*sub['alpha_ann_net'].mean():+.1f}%")
 
     print(f"\n{'=' * 80}")
-    print("  BY CONFIG × REGRESSION")
+    print("  BY CONFIG × SIDE (gross)")
     print(f"{'=' * 80}")
-    for (cfg, reg), sub in results_df.groupby(['config', 'regression']):
+
+    df['side'] = np.where(df['use_ls'], 'LS', 'LO')
+
+    for (cfg, side), sub in df.groupby(['config', 'side']):
         sig = int((sub['alpha_p'] < 0.05).sum()) if 'alpha_p' in sub.columns else 0
-        avg_alpha = sub['alpha_ann'].mean() if 'alpha_ann' in sub.columns else np.nan
-        avg_ann = sub['ann_return'].mean() if 'ann_return' in sub.columns else np.nan
-        print(f"  {cfg:<24s} {reg:<14s} n={len(sub):4d}  "
+
+        print(f"  {cfg:<24s} {side:<3s} n={len(sub):4d}  "
               f"Sig={sig}/{len(sub):<4d}  "
               f"S={sub['sharpe'].mean():.3f}  "
-              f"AR={100*avg_ann:+.1f}%  "
-              f"α={100*avg_alpha:+.1f}%")
+              f"AR={100*sub['ann_return'].mean():+.1f}%  "
+              f"α={100*sub['alpha_ann'].mean():+.1f}%  "
+              f"AR_net={100*sub['ann_return_net'].mean():+.1f}%  "
+              f"α_net={100*sub['alpha_ann_net'].mean():+.1f}%")
+
+    if df['dt'].nunique() > 1:
+        print(f"\n{'=' * 80}")
+        print("  BY CONFIG × DT (gross)")
+        print(f"{'=' * 80}")
+
+        for (cfg, dt), sub in df.groupby(['config', 'dt']):
+            sig = int((sub['alpha_p'] < 0.05).sum()) if 'alpha_p' in sub.columns else 0
+
+            print(f"  {cfg:<24s} dt={dt:>2d}  n={len(sub):4d}  "
+                  f"Sig={sig}/{len(sub):<4d}  "
+                  f"S={sub['sharpe'].mean():.3f}  "
+                  f"AR={100*sub['ann_return'].mean():+.1f}%  "
+                  f"α={100*sub['alpha_ann'].mean():+.1f}%")
+
+    if df['regression'].nunique() > 1:
+        print(f"\n{'=' * 80}")
+        print("  BY CONFIG × REGRESSION (gross)")
+        print(f"{'=' * 80}")
+
+        for (cfg, reg), sub in df.groupby(['config', 'regression']):
+            sig = int((sub['alpha_p'] < 0.05).sum()) if 'alpha_p' in sub.columns else 0
+
+            print(f"  {cfg:<26s} {reg:<12s} n={len(sub):4d}  "
+                  f"Sig={sig}/{len(sub):<4d}  "
+                  f"S={sub['sharpe'].mean():.3f}  "
+                  f"AR={100*sub['ann_return'].mean():+.1f}%  "
+                  f"α={100*sub['alpha_ann'].mean():+.1f}%")
 
     print(f"\n{'=' * 80}")
-    print("  BY CONFIG × DT")
+    print("  BY CONFIG × WINDOW SIZE")
     print(f"{'=' * 80}")
-    for (cfg, dt), sub in results_df.groupby(['config', 'dt']):
-        sig = int((sub['alpha_p'] < 0.05).sum()) if 'alpha_p' in sub.columns else 0
-        avg_alpha = sub['alpha_ann'].mean() if 'alpha_ann' in sub.columns else np.nan
-        avg_ann = sub['ann_return'].mean() if 'ann_return' in sub.columns else np.nan
-        print(f"  {cfg:<24s} dt={dt:>2d}  n={len(sub):4d}  "
-              f"Sig={sig}/{len(sub):<4d}  "
-              f"S={sub['sharpe'].mean():.3f}  "
-              f"AR={100*avg_ann:+.1f}%  "
-              f"α={100*avg_alpha:+.1f}%")
 
-    agg = (results_df
-           .groupby(['config', 'regression', 'dt', 'portfolio'], as_index=False)
-           .agg(
-               sharpe=('sharpe', 'mean'),
-               mean_monthly_return=('mean_monthly_return', 'mean'),
-               ann_return=('ann_return', 'mean'),
-               alpha_ann=('alpha_ann', 'mean'),
-               alpha_t=('alpha_t', 'mean'),
-               alpha_p=('alpha_p', lambda x: np.mean(x < 0.05) if len(x) > 0 else np.nan)
-           )
-           .sort_values('sharpe', ascending=False))
+    for (cfg, ws), sub in df.groupby(['config', 'window_years']):
+        print(f"  {cfg:<24s} {ws:>2d}yr  AR={100*sub['ann_return'].mean():+.1f}%  "
+              f"S={sub['sharpe'].mean():.3f}  "
+              f"α={100*sub['alpha_ann'].mean():+.1f}%  "
+              f"t={sub['alpha_t'].mean():+.2f}")
+
+    agg = (
+        df.groupby(['config', 'regression', 'dt', 'portfolio'], as_index=False)
+        .agg(
+            sharpe=('sharpe', 'mean'),
+            sharpe_net=('sharpe_net', 'mean'),
+            ann_return=('ann_return', 'mean'),
+            ann_return_net=('ann_return_net', 'mean'),
+            alpha_ann=('alpha_ann', 'mean'),
+            alpha_ann_net=('alpha_ann_net', 'mean'),
+            alpha_t=('alpha_t', 'mean'),
+            alpha_p=('alpha_p', lambda x: np.mean(x < 0.05) if len(x) else np.nan),
+        )
+        .sort_values('sharpe', ascending=False)
+    )
 
     print(f"\n{'=' * 80}")
-    print("  TOP 20 BY AVERAGE SHARPE (grouped by config×reg×dt×portfolio)")
+    print("  TOP 20 BY AVERAGE SHARPE  (gross / net side-by-side)")
     print(f"{'=' * 80}\n")
-    print(f"{'Config':<24s} {'Reg':<12s} {'dt':>3s} {'Port':<6s} "
-          f"{'Sharpe':>8s} {'MRet':>8s} {'Ann':>8s} {'α':>8s} {'t':>6s} {'%Sig':>6s}")
-    print("  " + "─" * 92)
+
+    print(f"  {'Config':<24s} {'Reg':<12s} {'dt':>3s} {'Port':<6s} "
+          f"{'Sgross':>7s} {'Snet':>7s} {'ARgross':>8s} {'ARnet':>8s} "
+          f"{'αgross':>8s} {'αnet':>8s} {'%Sig':>6s}")
+
+    print("  " + "─" * 110)
+
     for _, r in agg.head(20).iterrows():
-        print(f"  {r['config']:<24s} {r['regression']:<12s} {int(r['dt']):>3d} {r['portfolio']:<6s} "
-              f"{r['sharpe']:>8.3f} {100*r['mean_monthly_return']:>+7.2f}% "
-              f"{100*r['ann_return']:>+7.1f}% {100*r['alpha_ann']:>+7.1f}% "
-              f"{r['alpha_t']:>+6.2f} {100*r['alpha_p']:>5.0f}%")
+        print(f"  {r['config']:<24s} {r['regression']:<12s} {int(r['dt']):>3d} "
+              f"{r['portfolio']:<6s} "
+              f"{r['sharpe']:>7.3f} {r['sharpe_net']:>7.3f} "
+              f"{100*r['ann_return']:>+7.1f}% {100*r['ann_return_net']:>+7.1f}% "
+              f"{100*r['alpha_ann']:>+7.1f}% {100*r['alpha_ann_net']:>+7.1f}% "
+              f"{100*r['alpha_p']:>5.0f}%")
 
-# Save outputs
-out_dir = Path("Results")
-out_dir.mkdir(parents=True, exist_ok=True)
 
-results_path = out_dir / "final_original_expanded_logging.csv"
-results_df.to_csv(results_path, index=False)
-print(f"\nResults saved to {results_path}")
+# ═══════════════════════════════════════════════════════════════════════════
+# 7. KÖRNING
+# ═══════════════════════════════════════════════════════════════════════════
 
-if elasticnet_feat_importance:
-    feat_df = pd.concat(elasticnet_feat_importance, ignore_index=True)
-    feat_path = out_dir / "elasticnet_survival_original_all_configs.csv"
-    feat_df.to_csv(feat_path, index=False)
-    print(f"ElasticNet feature importance saved to {feat_path}")
+if __name__ == "__main__":
+    CRSP = "Data/crspv1.csv"
+    COMP = "Data/compustatv1.csv"
+    MACRO = "Data/macro_features.csv"
+    VIX = "Data/vix.csv"
+    VVIX = "Data/vvix.csv"
+    FG = "Data/fear-greed-index.csv"
+    SP500 = "Data/sp500_prices_2004_2024.csv"
+    FF_PATH = "Data/ff_factors_official_2004_2024.csv"
 
-print(f"MLflow experiment: '{EXPERIMENT_NAME}'")
-print(f"Total time: {elapsed_total/3600:.1f} hours")
-print(f"Fits: {fit_num}")
-print(f"Versions: {len(all_results)}")
+    run_robustness_grid(
+        crsp_path=CRSP,
+        compustat_path=COMP,
+        ff_path=FF_PATH,
+        macro_path=MACRO,
+        vix_path=VIX,
+        vvix_path=VVIX,
+        fg_path=FG,
+        sp500_path=SP500,
+        dt_list=[1],                         # dt=1 ger renast backtest
+        reg_list=['ols', 'ridge', 'lasso', 'elasticnet'],      # OLS som basmodell, ElasticNet som regulariserad modell
+        data_start='2005-01-01',
+        tcost_bps=50.0,
+        out_dir='Results',
+    )
