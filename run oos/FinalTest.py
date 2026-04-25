@@ -149,16 +149,14 @@ def _fit_ridge(X, y):
 def _fit_elasticnet(X, y):
     """
     ElasticNet används som en blandning mellan Ridge och Lasso.
-    Därför används ett mer neutralt l1_ratio-grid, men alpha hålls relativt lågt
-    för att minska risken att modellen blir intercept-only.
     """
     m = ElasticNetCV(
-        l1_ratio=[0.10, 0.20, 0.30, 0.50],
-        alphas=np.logspace(-7, -3, 30),
+        l1_ratio=[0.25, 0.50],
+        alphas=np.logspace(-6, -3, 15),
         fit_intercept=True,
         cv=_TSCV,
-        max_iter=30000,
-        tol=1e-5,
+        max_iter=20000,
+        tol=1e-4,
         random_state=42,
         n_jobs=-1,
     )
