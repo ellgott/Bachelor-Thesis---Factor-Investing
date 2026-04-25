@@ -5,11 +5,12 @@ import pymc as pm
 import arviz as az
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet, BayesianRidge
 from sklearn.neural_network import MLPRegressor
-from V1.Parametrar_enum import Groups
 from enum import Enum
 
 
 import warnings
+Path(__file__).resolve().parent.parent
+from V1.Parametrar_enum import Groups_Tom_with_VIX, Sentiment_factors
 
 warnings.filterwarnings("ignore")
 
@@ -17,14 +18,18 @@ class FactorInvestingModel():
 
     def __init__(self):
 
-        print("CLASS FILE:", __file__)
+        #print("CLASS FILE:", __file__)
 
         file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb.parquet"
 
         self.df = pd.read_parquet(file).copy() # Kopierar df för att inte ändra originalet
+        self.df.drop_duplicates(subset=['date', 'PERMNO'], keep='first', inplace=True) # Testar att rensa bort alla felaktiga rader - kanske är keep first naivt
 
-        print("Loaded raw shape:", self.df.shape)
-        print(self.df.head())
+        # VVIX_VIX
+        self.df['VVIX_VIX'] = np.where((self.df["VIX"].notna()) & (self.df["VIX"] !=0),
+                                       self.df["VVIX"] / self.df["VIX"],
+                                       np.nan)
+
 
         # Viktig data
         self.id_col = "PERMNO"
@@ -56,9 +61,21 @@ class FactorInvestingModel():
     def chooseParameters(self, parameters, time_span, dt):
 
         self.original_parameters = parameters
-        self._build_selected_group_features(parameters)
 
-        self.parameters = [self._parameter_name(p) for p in parameters] # Lista med alla valda parametrar i str-format, används för att bygga matriserna
+        self._build_selected_group_features(parameters)
+        self._build_selected_group_sentiment_interactions(parameters)
+
+        self.parameters = [self._parameter_name(p) for p in parameters]
+        
+        if any(isinstance(p, Groups_Tom_with_VIX) and getattr(p, 'is_group', False) for p in parameters):
+            interaction_parameters = []
+
+            interaction_parameters = [f"{p.name}_x_{s.value}" 
+                                      for p in parameters
+                                      if isinstance(p, Groups_Tom_with_VIX) and getattr(p, 'is_group', False)
+                                      for s in Sentiment_factors.all()]
+            self.parameters += interaction_parameters
+        
         self.dt = dt
 
         start = pd.to_datetime(time_span[0])
@@ -66,25 +83,7 @@ class FactorInvestingModel():
 
         self.time_span = [(start.year, start.month), (end.year, end.month)] # Välj tidsspann
 
-        # Testar att lägga till medelutveckling av alla företag
-        self.df['PRC_ahead'] = self.df.groupby(self.id_col)['PRC'].shift(-self.dt) # Denna rad intressant
 
-        # beräkna avkastning
-        self.df["Return_ahead"] = (
-            self.df
-            .groupby(self.id_col)["ret_monthly"]
-            .transform(lambda x: (1 + x.shift(-1)).rolling(dt).apply(np.prod, raw=True) - 1)
-        )
-
-        # ta bort rader där vi saknar framtida värde
-        self.df = self.df.dropna(subset=['Return_ahead'])
-
-        # medel per datum
-        self.df['Mean_return_ahead'] = self.df.groupby('date')['Return_ahead'].transform('mean')
-
-        self.df['Excess_return'] = self.df['Return_ahead'] - self.df['Mean_return_ahead']
-
-    
     def _convertToFloat(self,d):
         try:
             result = float(d)
@@ -107,20 +106,49 @@ class FactorInvestingModel():
         return x
 
  
+    # --------------------------------------------------------------------------
+    # Enumklasser för att hantera parametrar och grupper av parametrar
+    # --------------------------------------------------------------------------
+    def _has_groups(self, parameters):
+        return any(getattr(p, 'is_group', False) for p in parameters)
+    
     def _parameter_name(self, p):
         if isinstance(p, str):
             return p
         if isinstance(p, Enum):
-            if isinstance(p.value, str):
-                return p.value
-            return p.name
+            return p.value if isinstance(p.value, str) else p.name
         return str(p)
     
 
     def _build_selected_group_features(self, parameters):
+        if not self._has_groups(parameters):
+            return
+        
         for p in parameters:
-            if isinstance(p, Groups):
+            if getattr(p, 'is_group', False):
                 self.df[p.name] = p.compute(self.df)
+
+    def _build_selected_group_sentiment_interactions(self, parameters):
+        if not self._has_groups(parameters):
+            return
+        
+        for p in parameters:
+            if not isinstance(p, Groups_Tom_with_VIX):
+                continue
+
+            if not getattr(p, 'is_group', False):
+                continue
+
+            group_name = p.name
+
+            if group_name not in self.df.columns:
+                self.df[group_name] = p.compute(self.df)
+
+            for s in Sentiment_factors.all():
+                sentiment_name = s.value
+                interaction_name = f"{group_name}_x_{sentiment_name}"
+                self.df[interaction_name] = self.df[group_name] * self.df[sentiment_name]
+
     
         
     def buildFloatMatrice(self, test=False):
@@ -138,7 +166,36 @@ class FactorInvestingModel():
         num_months = (end_date.to_period('M') - start_date.to_period('M')).n
         
 
-        df_filtered = self.df[(self.df[self.date_col] >= start_date) &(self.df[self.date_col] <= end_date)]
+        df_filtered = self.df[(self.df[self.date_col] >= start_date) &(self.df[self.date_col] <= end_date)] # Ny df med rätt datum
+
+        # Testar att lägga till medelutveckling av alla företag
+        df_filtered['PRC_ahead'] = df_filtered.groupby(self.id_col)['PRC'].shift(-self.dt) # Denna rad intressant
+
+        # beräkna avkastning
+        df_filtered["Return_ahead"] = (
+            df_filtered.groupby(self.id_col)["ret_monthly"]
+            .transform(lambda x: (1 + x)
+            .rolling(self.dt)
+            .apply(np.prod, raw=True)
+            .shift(-self.dt) - 1)
+            )
+
+        # ta bort rader där vi saknar framtida värde
+        df_filtered = df_filtered.dropna(subset=['Return_ahead'])
+
+        # medel per datum
+        df_filtered['Mean_return_ahead'] = df_filtered.groupby(self.date_col)['Return_ahead'].transform('mean')
+
+        #print(df_filtered[['Mean_return_ahead', 'Return_ahead', self.date_col, self.id_col]][:50])
+
+        df_filtered['Excess_return'] = df_filtered['Return_ahead'] - df_filtered['Mean_return_ahead']
+
+        lower_bound = np.percentile(df_filtered['Excess_return'], 1)  # Omformaterar högstavärdena av datan för att minska outliers
+        upper_bound = np.percentile(df_filtered['Excess_return'], 99)
+
+        df_filtered["Excess_return"] = df_filtered["Excess_return"].clip(lower=lower_bound, upper=upper_bound)
+
+        print(f'Mean of excess return: {np.sum(df_filtered["Excess_return"])/len(df_filtered["Excess_return"])}')
 
         if test == False:
             print("time_span:", self.time_span)
@@ -160,9 +217,13 @@ class FactorInvestingModel():
 
         failures = {p: 0 for p in self.parameters}
 
-        for row in df_filtered.itertuples(index=False):
+        n = 0
+        limit = self.dt
+
+        for row in df_filtered.itertuples(index=False): # Testar att bara använda oberoende mätpunkter
 
             X_list = [self._convertToFloat(getattr(row, p)) for p in self.parameters]
+            n += 1
 
             if all(isinstance(x, float) for x in X_list):
                 y_e = self._convertToFloat(getattr(row, 'Excess_return'))
@@ -177,7 +238,7 @@ class FactorInvestingModel():
                             'prc_t': getattr(row, 'PRC'),
                             'prc_f': getattr(row, 'PRC_ahead'),
                             'Mean_return_ahead': getattr(row, 'Mean_return_ahead')})
-                    
+                
                     X.append(X_list)
                     y_excess.append(y_e)
                     y_return.append(y_r)
@@ -208,6 +269,7 @@ class FactorInvestingModel():
                     print(f'Failures in {p}: {round(val/len(df_filtered)*100, 0)}%')
             print(f'X shape: {self.float_X.shape}')
             print(f'y shape: {self.float_y.shape}')
+            print(f'Mean of excess y: {np.sum(self.float_y)/len(self.float_y)}')
 
 
                  
@@ -221,7 +283,7 @@ class FactorInvestingModel():
         y = np.asarray(self.float_y, dtype=float)
 
         alphas = np.logspace(-6, 6, 50) # Skapar olika alpha-värden
-        ridge_cv = RidgeCV(alphas=alphas, cv=5) # Testar alphavärdena med 5-fold cross-validation med 5-fold cross-validation
+        ridge_cv = RidgeCV(alphas=alphas, cv=5, fit_intercept=True) # Testar alphavärdena med 5-fold cross-validation med 5-fold cross-validation
         ridge_cv.fit(X, y) # Loopar över alla alphavärden och väljer ut bästa alpha
 
         best_alpha = ridge_cv.alpha_
@@ -234,9 +296,7 @@ class FactorInvestingModel():
         self.best_alpha = best_alpha
         self.coef_ = model.coef_
         self.intercept_ = model.intercept_
-        
-        self.bayesian = False
-        self.BNN = False
+
 
         return model
     
@@ -248,15 +308,12 @@ class FactorInvestingModel():
         X = np.asarray(self.float_X, dtype=float) 
         y = np.asarray(self.float_y, dtype=float)
 
-        model = LinearRegression()
+        model = LinearRegression(fit_intercept=True)
         model.fit(X, y)
 
         self.model = model
         self.coef_ = model.coef_.copy()
         self.intercept_ = model.intercept_
-
-        self.bayesian = False
-        self.BNN = False
 
         return model
 
@@ -274,9 +331,6 @@ class FactorInvestingModel():
         self.model = model
         self.coef_ = model.coef_
         self.intercept_ = model.intercept_
-
-        self.bayesian = False
-        self.BNN = False
 
         return model
 
@@ -304,8 +358,6 @@ class FactorInvestingModel():
         self.coef_ = model.coef_
         self.intercept_ = model.intercept_
 
-        self.bayesian = False
-        self.BNN = False
         
         return model
         
@@ -331,7 +383,6 @@ class FactorInvestingModel():
 
 
         self.model.fit(X,y)
-        self.bayesian = False
 
     def _runBayesianRidge(self):
         if not hasattr(self, 'float_X') or not hasattr(self, 'float_y'):
@@ -346,8 +397,6 @@ class FactorInvestingModel():
         model.fit(self.float_X, self.float_y)
 
         self.model = model
-        self.bayesian = True
-        self.BNN = False
 
 
 

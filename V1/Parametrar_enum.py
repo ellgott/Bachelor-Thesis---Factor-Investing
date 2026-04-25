@@ -227,12 +227,12 @@ class Groups_Tom_with_VIX(Enum):
 
     VALUE_VIX = (
         ["z_BM", "z_EP", "z_CFP"],
-        lambda df: ((df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3) * df["z_VIX"]
+        lambda df: ((df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3)
     )
 
     MOMENTUM_VIX = (
         ["z_MOM12_1", "z_MOM6_1"],
-        lambda df: ((df["z_MOM12_1"] + df["z_MOM6_1"]) / 2) * df["z_VIX"]
+        lambda df: ((df["z_MOM12_1"] + df["z_MOM6_1"]) / 2)
     )
 
     QUALITY = (
@@ -251,7 +251,7 @@ class Groups_Tom_with_VIX(Enum):
         ["z_LEVERAGE", "z_SOLIDITY", "z_VOL12", "z_MARKNADSRISK", "z_FORETAGSRISK"],
         lambda df: ((-df["z_LEVERAGE"] + df["z_SOLIDITY"]
                     - df["z_VOL12"] - df["z_MARKNADSRISK"]
-                    - df["z_FORETAGSRISK"]) / 5) * df["z_credit_spread"]
+                    - df["z_FORETAGSRISK"]) / 5)
     )
 
 
@@ -283,6 +283,22 @@ class Groups_Tom_with_VIX(Enum):
     @classmethod
     def all_names(cls):
         return [g.name for g in cls]
+    
+
+class Sentiment_factors(str, Enum):
+    inflation_yoy = 'inflation_yoy'
+    rate_change = 'rate_change'
+    term_spread = 'term_spread'
+    credit_spread = 'credit_spread'
+    ip_growth_yoy = 'ip_growth_yoy'
+    unemployment_change = 'unemployment_change'
+    VIX = 'VIX'
+    VVIX = 'VVIX'
+    VVIX_VIX = 'VVIX_VIX'
+
+    @classmethod
+    def all(cls):
+        return list(cls)
     
 
 class Identifiers(Enum):
