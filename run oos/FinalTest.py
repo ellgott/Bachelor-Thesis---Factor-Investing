@@ -1133,8 +1133,8 @@ class FactorModel:
             if shorts:
                 short_ret_gross = month_data[month_data["stock_id"].isin(shorts)]["actual_ret"].mean()
                 short_cost = short_turnover * tcost_rate if rebalanced else 0.0
-                ls_ret_gross = 0.5 * long_ret_gross - 0.5 * short_ret_gross
-                ls_ret_net = ls_ret_gross - 0.5 * (long_cost + short_cost)
+                ls_ret_gross = long_ret_gross - short_ret_gross
+                ls_ret_net = ls_ret_gross - (long_cost + short_cost)
             else:
                 short_ret_gross = np.nan
                 ls_ret_gross = np.nan
