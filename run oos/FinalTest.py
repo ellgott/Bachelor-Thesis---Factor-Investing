@@ -62,12 +62,12 @@ regularisering, Lasso använder L1-regularisering och ElasticNet används som
 en transparent 50/50-blandning av L1- och L2-regularisering med
 l1_ratio=0.5.
 
-De regulariserade modellerna använder TimeSeriesSplit i stället för vanlig
-KFold, eftersom observationerna har en tidsordning och hyperparametrarna bör
-väljas utan att tidsstrukturen bryts. Ridge skattas med alpha-värdena
-0.1, 1, 10 och 100. Lasso skattas över ett logaritmiskt alpha-grid från
-10^-7 till 10^-3. ElasticNet skattas över ett logaritmiskt alpha-grid från
-10^-6 till 10^-3 med fast l1_ratio=0.5.
+De regulariserade modellerna använder en månadsbaserad variant av
+TimeSeriesSplit i stället för vanlig KFold, eftersom observationerna har en
+tidsordning och hyperparametrarna bör väljas utan att tidsstrukturen bryts.
+CV-delningen görs på hela kalendermånader i stället för enskilda panelrader. Ridge skattas över ett logaritmiskt alpha-grid från 10^-3 till 10^3.
+Lasso och ElasticNet skattas över samma logaritmiska alpha-grid från
+10^-7 till 10^-3. ElasticNet använder fast l1_ratio=0.5.
 
 Dessa gridar är avsiktligt anpassade till att målvariabeln är månatlig
 aktieavkastning i decimalform och att signal-brus-kvoten i sådan data är låg.
@@ -152,6 +152,13 @@ from sklearn.exceptions import ConvergenceWarning
 from sklearn.linear_model import LinearRegression, RidgeCV, LassoCV, ElasticNetCV
 from sklearn.model_selection import TimeSeriesSplit
 
+try:
+    import mlflow
+    MLFLOW_AVAILABLE = True
+except ImportError:
+    mlflow = None
+    MLFLOW_AVAILABLE = False
+
 
 # Jag vill inte dölja alla varningar, eftersom vissa kan visa riktiga problem.
 # Därför filtreras bara sådant som är väntat och inte viktigt för analysen.
@@ -175,10 +182,46 @@ warnings.filterwarnings("ignore", message=".*Could not infer format.*")
 # 1. REGRESSIONSMODELLER
 # ═══════════════════════════════════════════════════════════════════════════
 
-_TSCV = TimeSeriesSplit(n_splits=3)
+N_TSCV_SPLITS = 3
 
 
-def _fit_ols(X, y):
+def _month_time_series_cv(dates, n_splits=N_TSCV_SPLITS):
+    """
+    Skapar TimeSeriesSplit på unika månader i stället för på panelrader.
+
+    sklearns vanliga TimeSeriesSplit delar efter radposition. I en aktie-månad-
+    panel kan det innebära att samma månad hamnar delvis i träning och delvis i
+    validering. Den här hjälpfunktionen låter varje valideringsfold bestå av
+    hela månader som ligger efter träningsmånaderna.
+    """
+    dates = pd.to_datetime(pd.Series(dates)).reset_index(drop=True)
+    unique_months = np.array(sorted(dates.dropna().unique()))
+
+    if len(unique_months) <= n_splits + 1:
+        fallback_splits = min(n_splits, max(len(unique_months) - 1, 2))
+        return TimeSeriesSplit(n_splits=fallback_splits)
+
+    month_cv = TimeSeriesSplit(n_splits=n_splits)
+    splits = []
+    for train_month_idx, val_month_idx in month_cv.split(unique_months):
+        train_months = set(unique_months[train_month_idx])
+        val_months = set(unique_months[val_month_idx])
+        train_idx = np.flatnonzero(dates.isin(train_months).values)
+        val_idx = np.flatnonzero(dates.isin(val_months).values)
+        if len(train_idx) > 0 and len(val_idx) > 0:
+            splits.append((train_idx, val_idx))
+
+    return splits if splits else TimeSeriesSplit(n_splits=n_splits)
+
+
+def _cv_from_dates(train_dates):
+    """Returnerar månadsbaserad CV om datum finns, annars vanlig TimeSeriesSplit."""
+    if train_dates is None:
+        return TimeSeriesSplit(n_splits=N_TSCV_SPLITS)
+    return _month_time_series_cv(train_dates, n_splits=N_TSCV_SPLITS)
+
+
+def _fit_ols(X, y, train_dates=None):
     """OLS används som huvudmodell."""
     m = LinearRegression(fit_intercept=True)
     m.fit(X, y)
@@ -195,10 +238,10 @@ def _fit_ols(X, y):
     )
 
 
-def _fit_ridge(X, y):
+def _fit_ridge(X, y, train_dates=None):
     m = RidgeCV(
         alphas=np.logspace(-3, 3, 25),
-        cv=_TSCV,
+        cv=_cv_from_dates(train_dates),
         fit_intercept=True,
     )
     m.fit(X, y)
@@ -215,11 +258,11 @@ def _fit_ridge(X, y):
     )
 
 
-def _fit_lasso(X, y):
+def _fit_lasso(X, y, train_dates=None):
     m = LassoCV(
         alphas=np.logspace(-7, -3, 30),
         fit_intercept=True,
-        cv=_TSCV,
+        cv=_cv_from_dates(train_dates),
         max_iter=30000,
         tol=1e-5,
         random_state=42,
@@ -243,12 +286,12 @@ def _fit_lasso(X, y):
     )
 
 
-def _fit_elasticnet(X, y):
+def _fit_elasticnet(X, y, train_dates=None):
     m = ElasticNetCV(
         l1_ratio=[0.50],
         alphas=np.logspace(-7, -3, 30),
         fit_intercept=True,
-        cv=_TSCV,
+        cv=_cv_from_dates(train_dates),
         max_iter=30000,
         tol=1e-5,
         random_state=42,
@@ -416,7 +459,21 @@ def build_panel(crsp_path, compustat_path,
     print("Step 1/5: Reading CRSP (daily → monthly)...")
     crsp = pd.read_csv(crsp_path, low_memory=False)
     crsp["date"] = pd.to_datetime(crsp["date"])
-    crsp["ret"] = pd.to_numeric(crsp["RET"], errors="coerce")
+
+    # CRSP RET kompletteras med DLRET när delisting-avkastning finns.
+    # Om både RET och DLRET finns används (1+RET)*(1+DLRET)-1.
+    # Om endast en av dem finns används den tillgängliga avkastningen.
+    ret_raw = pd.to_numeric(crsp["RET"], errors="coerce")
+    if "DLRET" in crsp.columns:
+        dlret = pd.to_numeric(crsp["DLRET"], errors="coerce")
+        ret_combined = (1.0 + ret_raw.fillna(0.0)) * (1.0 + dlret.fillna(0.0)) - 1.0
+        ret_combined[ret_raw.isna() & dlret.isna()] = np.nan
+        crsp["ret"] = ret_combined
+        print(f"  CRSP: included DLRET in monthly return construction ({dlret.notna().sum():,} non-missing DLRET rows)")
+    else:
+        crsp["ret"] = ret_raw
+        print("  CRSP: DLRET column not found; using RET only")
+
     crsp["prc_abs"] = pd.to_numeric(crsp["PRC"], errors="coerce").abs()
     crsp["market_cap"] = crsp["SHROUT"] * crsp["prc_abs"]
 
@@ -966,7 +1023,11 @@ class FactorModel:
                     continue
 
                 try:
-                    params, info = fit_fn(train[features].values, train["fwd_ret"].values)
+                    params, info = fit_fn(
+                        train[features].values,
+                        train["fwd_ret"].values,
+                        train_dates=train["date"].values,
+                    )
                     current_params = params
 
                     coef_rec = {"date": T}
@@ -1045,10 +1106,17 @@ class FactorModel:
                 if prev_longs:
                     n_for_norm = max(len(longs), len(prev_longs))
                     long_turnover = len(longs.symmetric_difference(prev_longs)) / (2 * n_for_norm)
+                else:
+                    # Första live-portföljen måste köpas upp från noll.
+                    long_turnover = 1.0
 
-                if prev_shorts and n_short_today > 0:
-                    n_for_norm = max(len(shorts), len(prev_shorts))
-                    short_turnover = len(shorts.symmetric_difference(prev_shorts)) / (2 * n_for_norm)
+                if n_short_today > 0:
+                    if prev_shorts:
+                        n_for_norm = max(len(shorts), len(prev_shorts))
+                        short_turnover = len(shorts.symmetric_difference(prev_shorts)) / (2 * n_for_norm)
+                    else:
+                        # Första short-benet öppnas också från noll.
+                        short_turnover = 1.0 if shorts else 0.0
 
                 prev_longs = longs.copy()
                 prev_shorts = shorts.copy()
@@ -1136,20 +1204,36 @@ class FactorModel:
                 m["Volatility"] = float(np.std(rets, ddof=1) * np.sqrt(12))
 
                 if rf_series is not None and not use_ls:
-                    rf_aligned = (
-                        rf_series.reindex(pd.to_datetime(sub["date"].values), method="nearest")
-                        .fillna(0)
-                        .values
+                    rf_aligned = _align_series_exact_month(
+                        rf_series,
+                        pd.to_datetime(sub["date"].values),
+                        fill_value=0.0,
                     )
                     excess = rets - rf_aligned
                     m["Mean_RF"] = float(rf_aligned.mean())
-                    excess_cum = float(np.prod(1 + excess))
-                    excess_ann = excess_cum ** (12 / n_months) - 1
-                    excess_vol = float(np.std(excess, ddof=1) * np.sqrt(12))
-                    m["Excess_Ann_Return"] = excess_ann
-                    m["Sharpe"] = excess_ann / excess_vol if excess_vol > 0 else 0.0
+
+                    # Aritmetisk Sharpe: standarddefinitionen använder
+                    # medelvärdet av periodisk excess return dividerat med
+                    # standardavvikelsen i excess return, annualiserat med sqrt(12).
+                    # Detta undviker att blanda aritmetisk excess return med
+                    # geometrisk sammanräkning via prod(1 + excess).
+                    mean_excess_monthly = float(np.mean(excess))
+                    std_excess_monthly = float(np.std(excess, ddof=1))
+                    m["Excess_Ann_Return"] = mean_excess_monthly * 12.0
+                    m["Excess_Volatility"] = std_excess_monthly * np.sqrt(12)
+                    m["Sharpe"] = (
+                        (mean_excess_monthly / std_excess_monthly) * np.sqrt(12)
+                        if std_excess_monthly > 0 else 0.0
+                    )
                 else:
-                    m["Sharpe"] = m["Ann_Return"] / m["Volatility"] if m["Volatility"] > 0 else 0.0
+                    # För long/short behandlas strategin som self-financing, så RF
+                    # dras inte av. Sharpe beräknas därför på portföljens månadsretur.
+                    mean_monthly = float(np.mean(rets))
+                    std_monthly = float(np.std(rets, ddof=1))
+                    m["Sharpe"] = (
+                        (mean_monthly / std_monthly) * np.sqrt(12)
+                        if std_monthly > 0 else 0.0
+                    )
 
                 cum = np.cumprod(1 + rets)
                 peak = np.maximum.accumulate(cum)
@@ -1216,6 +1300,45 @@ class FactorModel:
 # 5. FAMA-FRENCH-ALFA
 # ═══════════════════════════════════════════════════════════════════════════
 
+def _month_key(values):
+    """Gör datum till månadskod för exakt månadsmerge."""
+    dt = pd.to_datetime(values)
+    if isinstance(dt, pd.Series):
+        return dt.dt.to_period("M")
+    return pd.PeriodIndex(dt, freq="M")
+
+
+def _align_series_exact_month(series, dates, fill_value=0.0):
+    """Alignar en månadsserie exakt på Period(M), inte med nearest."""
+    if series is None:
+        return np.full(len(dates), fill_value, dtype=float)
+
+    s = pd.Series(series).copy()
+    s.index = _month_key(s.index)
+    s = s[~s.index.duplicated(keep="last")].sort_index()
+    target = _month_key(dates)
+    out = s.reindex(target).astype(float)
+    if fill_value is not None:
+        out = out.fillna(fill_value)
+    return out.values
+
+
+def _merge_portfolio_with_ff_exact_month(port_excess, ff):
+    """Returnerar y och FF-data matchade exakt på kalendermånad."""
+    left = pd.DataFrame({"date": pd.to_datetime(port_excess.index), "port_excess": port_excess.values})
+    left["ym"] = left["date"].dt.to_period("M")
+
+    right = ff.copy().reset_index().rename(columns={"index": "date"})
+    right["date"] = pd.to_datetime(right["date"])
+    right["ym"] = right["date"].dt.to_period("M")
+    right = right.drop(columns=["date"]).drop_duplicates("ym", keep="last")
+
+    merged = left.merge(right, on="ym", how="inner").sort_values("ym")
+    y = merged["port_excess"].values
+    ff_a = merged.drop(columns=["port_excess", "ym"], errors="ignore")
+    return y, ff_a
+
+
 def _newey_west_se(X, resid, n_lags=None):
     """Beräknar Newey-West-standardfel."""
     n, k = X.shape
@@ -1278,18 +1401,16 @@ def run_alpha_test(model, ff_path, use_ls=True, net=False):
     ff = _load_ff_factors(ff_path)
 
     # För long/short dras inte RF bort, eftersom den strategin är mer self-financing.
+    # För long-only matchas RF exakt på kalendermånad i stället för nearest.
     if use_ls:
         port_excess = port_ret
     else:
-        rf_series = ff["RF"].reindex(port_ret.index, method="nearest").fillna(0)
-        port_excess = port_ret - rf_series
+        rf_aligned = _align_series_exact_month(ff["RF"], port_ret.index, fill_value=0.0)
+        port_excess = pd.Series(port_ret.values - rf_aligned, index=port_ret.index)
 
-    common = port_excess.index.intersection(ff.index)
-    if len(common) < 12:
+    y, ff_a = _merge_portfolio_with_ff_exact_month(port_excess, ff)
+    if len(y) < 12:
         return None
-
-    y = port_excess.loc[common].values
-    ff_a = ff.loc[common].copy()
 
     has_ff3 = "SMB_FF3" in ff_a.columns and "HML_FF3" in ff_a.columns
     has_ff5 = "SMB_FF5" in ff_a.columns and "HML_FF5" in ff_a.columns
@@ -1828,6 +1949,38 @@ def _print_summary(results_df):
             f"{100 * r['alpha_ann']:>+7.1f}% {100 * r['alpha_ann_net']:>+7.1f}% "
             f"{100 * r['alpha_p']:>5.0f}%"
         )
+def _safe_mlflow_log_metric(name, value):
+    """Loggar MLflow-mått utan att krascha körningen om värdet saknas."""
+    if not MLFLOW_AVAILABLE or value is None:
+        return
+    try:
+        if np.isfinite(value):
+            mlflow.log_metric(name, float(value))
+    except Exception:
+        pass
+
+
+def _log_mlflow_artifacts(out_dir):
+    """Loggar relevanta resultatfiler till MLflow om MLflow finns installerat."""
+    if not MLFLOW_AVAILABLE:
+        return
+    out_dir = Path(out_dir)
+    for fname in [
+        "final_results.csv",
+        "elasticnet_feat_importance.csv",
+        "avg_net_return_long_only_by_config_vs_sp500.png",
+        "avg_net_return_long_only_by_config_vs_sp500.csv",
+        "avg_net_return_long_short_by_config_vs_sp500.png",
+        "avg_net_return_long_short_by_config_vs_sp500.csv",
+    ]:
+        fpath = out_dir / fname
+        if fpath.exists():
+            try:
+                mlflow.log_artifact(str(fpath))
+            except Exception:
+                pass
+
+
 def run_robustness_grid(crsp_path, compustat_path, ff_path,
                         macro_path=None, vix_path=None, vvix_path=None,
                         fg_path=None, sp500_path=None,
@@ -1837,6 +1990,33 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
                         tcost_bps=TCOST_BPS_DEFAULT,
                         out_dir="Results"):
     """Kör robusthetstestet och sparar resultaten som CSV-filer."""
+    mlflow_started = False
+    if MLFLOW_AVAILABLE:
+        try:
+            mlflow.set_experiment("factor_investing_backtest")
+            mlflow.start_run(run_name=f"robustness_{pd.Timestamp.now():%Y%m%d_%H%M%S}")
+            mlflow_started = True
+            mlflow.log_params({
+                "data_start": data_start,
+                "dt_list": str(list(dt_list)),
+                "reg_list": str(list(reg_list)),
+                "tcost_bps": float(tcost_bps),
+                "model_refit_months": MODEL_REFIT_MONTHS,
+                "portfolio_rebal_months": PORTFOLIO_REBAL_MONTHS,
+                "min_coverage": MIN_COVERAGE,
+                "ridge_alpha_grid": "logspace(-3, 3, 25)",
+                "lasso_alpha_grid": "logspace(-7, -3, 30)",
+                "elasticnet_alpha_grid": "logspace(-7, -3, 30)",
+                "elasticnet_l1_ratio": 0.50,
+                "cv_type": "month_based_time_series_split",
+                "dlret_included": True,
+                "initial_transaction_cost": True,
+                "ff_rf_month_merge": "exact_period_M",
+            })
+        except Exception as e:
+            print(f"  MLflow not active ({e})")
+            mlflow_started = False
+
     print("=" * 70)
     print("  LOADING DATA")
     print("=" * 70)
@@ -2032,6 +2212,41 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
     print(f"Total time: {total_time / 3600:.1f} hours")
     print(f"Fits: {total_fits}")
     print(f"Versions: {len(results_df)}")
+
+    if MLFLOW_AVAILABLE and mlflow_started:
+        try:
+            _safe_mlflow_log_metric("total_time_hours", total_time / 3600)
+            _safe_mlflow_log_metric("total_fits", total_fits)
+            _safe_mlflow_log_metric("n_versions", len(results_df))
+            if len(results_df) > 0:
+                _safe_mlflow_log_metric(
+                    "avg_sharpe_net",
+                    pd.to_numeric(results_df.get("sharpe_net"), errors="coerce").mean(),
+                )
+                _safe_mlflow_log_metric(
+                    "avg_ann_return_net",
+                    pd.to_numeric(results_df.get("ann_return_net"), errors="coerce").mean(),
+                )
+                _safe_mlflow_log_metric(
+                    "avg_alpha_ann_net",
+                    pd.to_numeric(results_df.get("alpha_ann_net"), errors="coerce").mean(),
+                )
+                sharpe_net = pd.to_numeric(results_df.get("sharpe_net"), errors="coerce")
+                if sharpe_net.notna().any():
+                    best_idx = sharpe_net.idxmax()
+                    best = results_df.loc[best_idx]
+                    _safe_mlflow_log_metric("best_sharpe_net", best.get("sharpe_net"))
+                    _safe_mlflow_log_metric("best_ann_return_net", best.get("ann_return_net"))
+                    try:
+                        mlflow.log_param("best_strategy", str(best.get("test_name")))
+                    except Exception:
+                        pass
+            _log_mlflow_artifacts(out_dir)
+        finally:
+            try:
+                mlflow.end_run()
+            except Exception:
+                pass
 
     return results_df
 
