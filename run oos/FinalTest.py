@@ -110,9 +110,13 @@ Fama-French-faktorerna är angivna i procent eller decimalform och konverterar
 vid behov. Long-only-portföljer utvärderas som excess return genom att dra av
 riskfri ränta, medan long/short-portföljer behandlas som självfinansierande
 strategier där riskfri ränta inte dras av på samma sätt. Det huvudsakliga
-alfamåttet hämtas från FF5 plus momentum.
+alfamåttet i huvudresultatfilen hämtas från FF5 plus momentum. Alfa för
+CAPM, FF3, Carhart, FF5 och FF5 plus momentum sparas dessutom i en separat
+CSV-fil för robusthetskontroll.
 
-I slutet sparas huvudresultaten i Results/final_results.csv. Varje rad i den
+I slutet sparas huvudresultaten i Results/final_results.csv. En separat fil,
+Results/alpha_tests_all_models.csv, sparar alla alfatester för CAPM, FF3,
+Carhart, FF5 och FF5 plus momentum. Varje rad i den
 filen motsvarar en strategi-version, alltså en viss kombination av fönster,
 konfiguration, regression, portföljtyp och dt. Resultatfilen innehåller bland
 annat brutto- och nettoavkastning, Sharpekvot, volatilitet, drawdown,
@@ -1385,7 +1389,7 @@ def _load_ff_factors(ff_path):
 
 
 def run_alpha_test(model, ff_path, use_ls=True, net=False):
-    """Kör alfa-test mot FF3, Carhart, FF5 och FF5+MOM."""
+    """Kör alfa-test mot CAPM, FF3, Carhart, FF5 och FF5+MOM."""
     if "live" not in model._portfolios:
         return None
 
@@ -1424,6 +1428,12 @@ def run_alpha_test(model, ff_path, use_ls=True, net=False):
     )
 
     models = {}
+
+    # CAPM använder endast marknadens excess return. Kolumnen MKT är MKT_RF
+    # från Fama-French-filen, alltså marknadsavkastning minus riskfri ränta.
+    if "MKT" in ff_a.columns:
+        models["CAPM"] = ["MKT"]
+
     if smb_3 and all(c in ff_a.columns for c in ["MKT", smb_3, hml_3]):
         models["FF3"] = ["MKT", smb_3, hml_3]
     if smb_3 and all(c in ff_a.columns for c in ["MKT", smb_3, hml_3, "WML"]):
@@ -1453,16 +1463,36 @@ def run_alpha_test(model, ff_path, use_ls=True, net=False):
         ss_res = np.sum(resid ** 2)
         ss_tot = np.sum((y - y.mean()) ** 2)
         r2 = 1 - ss_res / ss_tot if ss_tot > 0 else 0
-        alpha_monthly = beta[0]
-        alpha_annual = (1 + alpha_monthly) ** 12 - 1
+
+        # Alfa är ett regressionsintercept, inte en investerbar avkastningsserie.
+        # Därför rapporteras annualiserad alfa aritmetiskt som månadsalfa * 12.
+        # Detta är mer transparent och gör alfa mindre mekaniskt uppblåst än
+        # geometrisk annualisering av interceptet.
+        alpha_monthly = float(beta[0])
+        alpha_annual = alpha_monthly * 12.0
+        alpha_annual_geo = (1.0 + alpha_monthly) ** 12 - 1.0
+
+        # Diagnostik: visar varför alfa kan vara högre/lägre än portföljens
+        # faktiska medelavkastning. I regressionen gäller ungefär:
+        # mean_excess = alpha + beta * mean(factors).
+        mean_excess_monthly = float(np.mean(y))
+        mean_excess_annual = mean_excess_monthly * 12.0
+        factor_means = np.mean(X, axis=0)
+        factor_contrib_monthly = float(np.dot(beta[1:], factor_means))
+        factor_contrib_annual = factor_contrib_monthly * 12.0
+        reconstructed_mean_annual = alpha_annual + factor_contrib_annual
 
         results[name] = {
             "alpha_monthly": alpha_monthly,
             "alpha_annual": alpha_annual,
-            "alpha_tstat": t_stats[0],
-            "alpha_pvalue": p_values[0],
-            "R2": r2,
-            "n_months": n,
+            "alpha_annual_geo": alpha_annual_geo,
+            "mean_excess_annual": mean_excess_annual,
+            "factor_contrib_annual": factor_contrib_annual,
+            "reconstructed_mean_annual": reconstructed_mean_annual,
+            "alpha_tstat": float(t_stats[0]),
+            "alpha_pvalue": float(p_values[0]),
+            "R2": float(r2),
+            "n_months": int(n),
         }
 
     return pd.DataFrame(results).T if results else None
@@ -1599,7 +1629,8 @@ def _run_single_fit(panel, features, dt, reg_type, train_months, live_months,
 
 def _evaluate_portfolio(model, long_pct, short_pct, use_ls, ff_path,
                         tcost_bps=TCOST_BPS_DEFAULT, rf_series=None,
-                        portfolio_rebal_months=PORTFOLIO_REBAL_MONTHS):
+                        portfolio_rebal_months=PORTFOLIO_REBAL_MONTHS,
+                        alpha_records=None, alpha_meta=None):
     """Bygger portfölj och räknar ut brutto- och nettomått.
 
     portfolio_rebal_months styr hur ofta innehaven byts ut. Detta är separat
@@ -1659,16 +1690,61 @@ def _evaluate_portfolio(model, long_pct, short_pct, use_ls, ff_path,
     for label, net_flag in [("", False), ("_net", True)]:
         try:
             adf = run_alpha_test(model, ff_path=ff_path, use_ls=use_ls, net=net_flag)
+
+            # Spara alla alfatester i separat lång CSV om en lista skickas in.
+            # final_results.csv behåller fortfarande FF5_MOM som huvudmått.
+            if adf is not None and alpha_records is not None:
+                base_meta = dict(alpha_meta or {})
+                base_meta.update({
+                    "ret_type": "net" if net_flag else "gross",
+                    "net": bool(net_flag),
+                    "side": "LS" if use_ls else "LO",
+                    "use_ls": bool(use_ls),
+                })
+
+                for alpha_model_name, row in adf.iterrows():
+                    rec = dict(base_meta)
+                    rec["alpha_model"] = alpha_model_name
+                    rec["alpha_monthly"] = row.get("alpha_monthly")
+                    rec["alpha_ann"] = row.get("alpha_annual")
+                    rec["alpha_ann_geo"] = row.get("alpha_annual_geo")
+                    rec["alpha_t"] = row.get("alpha_tstat")
+                    rec["alpha_p"] = row.get("alpha_pvalue")
+                    rec["alpha_significant_5pct"] = (
+                        bool(row.get("alpha_pvalue") < 0.05)
+                        if pd.notna(row.get("alpha_pvalue")) else False
+                    )
+                    rec["alpha_R2"] = row.get("R2")
+                    rec["alpha_n_months"] = row.get("n_months")
+                    rec["mean_excess_ann"] = row.get("mean_excess_annual")
+                    rec["factor_contrib_ann"] = row.get("factor_contrib_annual")
+                    rec["reconstructed_mean_ann"] = row.get("reconstructed_mean_annual")
+                    alpha_records.append(rec)
+
             if adf is not None and "FF5_MOM" in adf.index:
-                out[f"alpha_ann{label}"] = adf.loc["FF5_MOM", "alpha_annual"]
-                out[f"alpha_t{label}"] = adf.loc["FF5_MOM", "alpha_tstat"]
-                out[f"alpha_p{label}"] = adf.loc["FF5_MOM", "alpha_pvalue"]
+                ff5 = adf.loc["FF5_MOM"]
+                out[f"alpha_ann{label}"] = ff5.get("alpha_annual")
+                out[f"alpha_ann_geo{label}"] = ff5.get("alpha_annual_geo")
+                out[f"mean_excess_ann{label}"] = ff5.get("mean_excess_annual")
+                out[f"factor_contrib_ann{label}"] = ff5.get("factor_contrib_annual")
+                out[f"reconstructed_mean_ann{label}"] = ff5.get("reconstructed_mean_annual")
+                out[f"alpha_t{label}"] = ff5.get("alpha_tstat")
+                out[f"alpha_p{label}"] = ff5.get("alpha_pvalue")
             else:
                 out[f"alpha_ann{label}"] = None
+                out[f"alpha_ann_geo{label}"] = None
+                out[f"mean_excess_ann{label}"] = None
+                out[f"factor_contrib_ann{label}"] = None
+                out[f"reconstructed_mean_ann{label}"] = None
                 out[f"alpha_t{label}"] = None
                 out[f"alpha_p{label}"] = None
-        except Exception:
+        except Exception as e:
+            print(f"      alpha test failed ({'net' if net_flag else 'gross'}): {e}")
             out[f"alpha_ann{label}"] = None
+            out[f"alpha_ann_geo{label}"] = None
+            out[f"mean_excess_ann{label}"] = None
+            out[f"factor_contrib_ann{label}"] = None
+            out[f"reconstructed_mean_ann{label}"] = None
             out[f"alpha_t{label}"] = None
             out[f"alpha_p{label}"] = None
 
@@ -1967,6 +2043,7 @@ def _log_mlflow_artifacts(out_dir):
     out_dir = Path(out_dir)
     for fname in [
         "final_results.csv",
+        "alpha_tests_all_models.csv",
         "elasticnet_feat_importance.csv",
         "avg_net_return_long_only_by_config_vs_sp500.png",
         "avg_net_return_long_only_by_config_vs_sp500.csv",
@@ -2012,6 +2089,8 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
                 "dlret_included": True,
                 "initial_transaction_cost": True,
                 "ff_rf_month_merge": "exact_period_M",
+                "alpha_models_logged": "CAPM,FF3,Carhart,FF5,FF5_MOM",
+                "alpha_all_models_csv": True,
             })
         except Exception as e:
             print(f"  MLflow not active ({e})")
@@ -2085,6 +2164,7 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
     print(f"{'█' * 70}")
 
     all_results = []
+    alpha_test_records = []
     elasticnet_feat = []
     fit_num = 0
     t_total = time.time()
@@ -2143,6 +2223,23 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
                             elasticnet_feat.append(ranking)
 
                     for long_pct, short_pct, use_ls, port_label in PORTFOLIO_VARIANTS:
+                        alpha_meta = {
+                            "test_name": f"{fit_name}_{port_label}",
+                            "config": config_name,
+                            "regression": reg,
+                            "dt": dt,
+                            "window_years": w["window_years"],
+                            "window_idx": w["window_idx"],
+                            "window_label": w["label"],
+                            "train_months": w["train_months"],
+                            "live_months": w["live_months"],
+                            "model_refit_months": MODEL_REFIT_MONTHS,
+                            "portfolio_rebal_months": PORTFOLIO_REBAL_MONTHS,
+                            "portfolio": port_label,
+                            "long_pct": long_pct,
+                            "short_pct": short_pct,
+                        }
+
                         port_metrics = _evaluate_portfolio(
                             model,
                             long_pct,
@@ -2151,6 +2248,8 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
                             ff_path=ff_path,
                             tcost_bps=tcost_bps,
                             rf_series=rf_series,
+                            alpha_records=alpha_test_records,
+                            alpha_meta=alpha_meta,
                         )
                         if port_metrics is None:
                             continue
@@ -2187,11 +2286,16 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
     results_path = out_dir / "final_results.csv"
     results_df.to_csv(results_path, index=False)
 
+    alpha_tests_df = pd.DataFrame(alpha_test_records)
+    alpha_tests_path = out_dir / "alpha_tests_all_models.csv"
+    alpha_tests_df.to_csv(alpha_tests_path, index=False)
+
     total_time = time.time() - t_total
     print(f"\n{'█' * 70}")
     print(f"  COMPLETED: {len(results_df)} versions in {total_time / 3600:.1f} hours")
     print(f"{'█' * 70}")
     print(f"\nResults saved to {results_path}")
+    print(f"Alpha tests saved to {alpha_tests_path}")
 
     _plot_average_net_return_by_config_vs_sp500(
         results_df=results_df,
@@ -2218,6 +2322,7 @@ def run_robustness_grid(crsp_path, compustat_path, ff_path,
             _safe_mlflow_log_metric("total_time_hours", total_time / 3600)
             _safe_mlflow_log_metric("total_fits", total_fits)
             _safe_mlflow_log_metric("n_versions", len(results_df))
+            _safe_mlflow_log_metric("n_alpha_tests", len(alpha_tests_df))
             if len(results_df) > 0:
                 _safe_mlflow_log_metric(
                     "avg_sharpe_net",
