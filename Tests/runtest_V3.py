@@ -9,7 +9,8 @@ from V3.class_V3 import FactorInvestingModel
 from define_test import runModelTesting
 
 
-experiment_name = 'Filtered outliers + dt in training - Short Span'
+#experiment_name = 'Filtered outliers + dt in training - Short Span'
+experiment_name = "Test Grupp2"
 """
 parameter_list = {'Z_parametrar': z_parametrar.all(),  
                   "VIX": Groups_Tom_with_VIX.all(),

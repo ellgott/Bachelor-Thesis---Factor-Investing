@@ -107,6 +107,8 @@ class z_parametrar(str, Enum):
 # Grupper av parametrar
 # ------------------------------------------------------------------
 class Groups(Enum):
+    RET_MONTHLY = ("RET_MONTHLY", lambda df: df.groupby("date")["ret_monthly"].transform(lambda x: (x - x.mean())))
+
     LOG_MCAP = ("z_LOG_MCAP", 
                 lambda df: df["z_LOG_MCAP"],
                 ["credit_spread", "VIX", "term_spread"])

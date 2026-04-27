@@ -65,9 +65,8 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
     print("Added in mlflow")
 
     print(np.corrcoef(predicted_return, true_return))
-    print(f'Coeffs: {Model.coef_}')
-   
+    """
     plt.plot(np.arange(len(true_return)), true_return, label='True')
     plt.plot(np.arange(len(true_return)), predicted_return, label='Predicted')
     plt.legend()
-    plt.show()
+    plt.show()"""
