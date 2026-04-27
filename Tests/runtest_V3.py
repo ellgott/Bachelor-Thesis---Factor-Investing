@@ -10,11 +10,12 @@ from define_test import runModelTesting
 
 
 experiment_name = 'Filtered outliers + dt in training - Short Span'
-
+"""
 parameter_list = {'Z_parametrar': z_parametrar.all(),  
                   "VIX": Groups_Tom_with_VIX.all(),
                   "Groups Tom": Groups_Tom.all()}
-
+"""
+parameter_list = {"Test_grupp": Groups.all()}
 
 # Short spans
 train_short = [['2006-01', '2008-01'], ['2008-01', '2010-01'], ['2010-01', '2012-01'], 
