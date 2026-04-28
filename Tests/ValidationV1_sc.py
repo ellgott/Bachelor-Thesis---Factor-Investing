@@ -129,9 +129,16 @@ def compute_ic_metrics(eval_df):
 
 
 
-def build_portfolio_returns(eval_df, top_n=10, bottom_n=10):
+def build_portfolio_returns(eval_df, top_n=10, bottom_n=10, dt_months=1):
     """
-    Bygger månatliga portföljreturer baserat på predikterad avkastning.
+    Bygger portföljreturer baserat på predikterad avkastning.
+
+    Portföljen rekonstrueras endast var dt_months:e månad.
+    Exempel:
+        dt_months = 1  -> rekonstruktion varje månad
+        dt_months = 3  -> rekonstruktion var tredje månad
+        dt_months = 6  -> rekonstruktion var sjätte månad
+        dt_months = 12 -> rekonstruktion en gång per år
 
     Long: top_n aktier med högst ret_pred
     Short: bottom_n aktier med lägst ret_pred
@@ -140,10 +147,14 @@ def build_portfolio_returns(eval_df, top_n=10, bottom_n=10):
         eval_df: DataFrame från build_eval_df()
         top_n: antal long-positioner
         bottom_n: antal short-positioner
+        dt_months: prediktionshorisont och hållperiod i månader
 
     Returns:
-        pd.DataFrame med månatliga portföljreturer
+        pd.DataFrame med portföljreturer för rekonstruktionsmånaderna
     """
+    if dt_months <= 0:
+        raise ValueError("dt_months must be > 0.")
+
     df = eval_df.copy()
 
     required_cols = ["date_t", "ret_pred", "ret_true"]
@@ -154,10 +165,17 @@ def build_portfolio_returns(eval_df, top_n=10, bottom_n=10):
     df["date_t"] = pd.to_datetime(df["date_t"])
     df["year_month"] = df["date_t"].dt.to_period("M")
 
+    # Sortera månader kronologiskt
+    all_months = sorted(df["year_month"].dropna().unique())
+
+    # Välj endast var dt_months:e månad som rekonstruktionsmånad
+    rebalance_months = all_months[::dt_months]
+
     rows = []
 
-    for ym, group in df.groupby("year_month"):
-        group = group.dropna(subset=["ret_pred", "ret_true"]).copy()
+    for ym in rebalance_months:
+        group = df[df["year_month"] == ym].copy()
+        group = group.dropna(subset=["ret_pred", "ret_true"])
 
         if len(group) < max(top_n, bottom_n):
             continue
@@ -186,23 +204,32 @@ def build_portfolio_returns(eval_df, top_n=10, bottom_n=10):
         return portfolio_df
 
     portfolio_df["year_month"] = portfolio_df["year_month"].astype(str)
+
     return portfolio_df
 
 
 
 
-def compute_turnover(eval_df, top_n=10, bottom_n=10):
+def compute_turnover(eval_df, top_n=10, bottom_n=10, dt_months=1):
     """
-    Beräknar enkel turnover mellan månader baserat på förändring i long/short-innehav.
+    Beräknar turnover mellan rekonstruktionstillfällen.
+
+    Portföljen rekonstrueras endast var dt_months:e månad.
+    Turnover jämför därför innehaven mellan t och t + dt_months,
+    inte mellan varje kalendermånad.
 
     Args:
         eval_df: DataFrame från build_eval_df()
         top_n: antal long-positioner
         bottom_n: antal short-positioner
+        dt_months: prediktionshorisont och hållperiod i månader
 
     Returns:
         float
     """
+    if dt_months <= 0:
+        raise ValueError("dt_months must be > 0.")
+
     df = eval_df.copy()
 
     if "company" not in df.columns:
@@ -211,14 +238,20 @@ def compute_turnover(eval_df, top_n=10, bottom_n=10):
     df["date_t"] = pd.to_datetime(df["date_t"])
     df["year_month"] = df["date_t"].dt.to_period("M")
 
+    all_months = sorted(df["year_month"].dropna().unique())
+    rebalance_months = all_months[::dt_months]
+
     monthly_positions = []
 
-    for ym, group in df.groupby("year_month"):
-        group = group.dropna(subset=["ret_pred"]).copy()
+    for ym in rebalance_months:
+        group = df[df["year_month"] == ym].copy()
+        group = group.dropna(subset=["ret_pred"])
+
         if len(group) < max(top_n, bottom_n):
             continue
 
         group = group.sort_values("ret_pred", ascending=False)
+
         long_names = set(group.head(top_n)["company"])
         short_names = set(group.tail(bottom_n)["company"])
 
@@ -244,7 +277,6 @@ def compute_turnover(eval_df, top_n=10, bottom_n=10):
         turnovers.append(avg_turn)
 
     return float(np.mean(turnovers)) if len(turnovers) > 0 else np.nan
-
 
 
 def compute_portfolio_metrics(
@@ -292,8 +324,8 @@ def compute_portfolio_metrics(
             "Mean_Period_Return": np.nan,
             "Mean_Monthly_Equivalent_Return": np.nan,
             "Realized_Monthly_Compound_Return": np.nan,
-            "Årlig avkastning": np.nan,
-            "Volatilitet": np.nan,
+            "Ann_Return": np.nan,
+            "Volatility": np.nan,
             "Sharpe": np.nan,
             "Max_Drawdown": np.nan,
             "Hit_Rate": np.nan,
@@ -345,8 +377,8 @@ def compute_portfolio_metrics(
         "Mean_Period_Return": mean_ret,
         "Mean_Monthly_Equivalent_Return": mean_monthly_equiv_ret,
         "Realized_Monthly_Compound_Return": realized_monthly_compound_ret,
-        "Årlig Avkastning": ann_return,
-        "Volatilitet": ann_vol,
+        "Ann_Return": ann_return,
+        "Volatility": ann_vol,
         "Sharpe": sharpe,
         "Max_Drawdown": max_dd,
         "Hit_Rate": hit_rate,
@@ -438,13 +470,15 @@ def validate_model(
     portfolio_df = build_portfolio_returns(
         eval_df,
         top_n=top_n,
-        bottom_n=bottom_n
+        bottom_n=bottom_n,
+        dt_months=dt_months
     )
 
     turnover_val = compute_turnover(
         eval_df,
         top_n=top_n,
-        bottom_n=bottom_n
+        bottom_n=bottom_n,
+        dt_months=dt_months
     )
 
     portfolio_metrics = compute_portfolio_metrics(
@@ -511,13 +545,15 @@ def run_all_validation(
     portfolio_df = build_portfolio_returns(
         eval_df,
         top_n=top_n,
-        bottom_n=bottom_n
+        bottom_n=bottom_n,
+        dt_months=dt_months
     )
 
     turnover_val = compute_turnover(
         eval_df,
         top_n=top_n,
-        bottom_n=bottom_n
+        bottom_n=bottom_n,
+        dt_months=dt_months
     )
 
     portfolio_metrics = compute_portfolio_metrics(
