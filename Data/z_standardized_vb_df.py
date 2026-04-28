@@ -42,35 +42,55 @@ def z_standardized_vb(merged_df_with_variables, features=features_to_zscore):
 
         return merged_df_z
 
-if __name__ == "__main__":
-        project_root = Path.cwd().resolve()
-        dataframes_dir = (
-                project_root / "Dataframes"
-                if (project_root / "Dataframes").exists()
-                else project_root / "Data" / "Dataframes"
-        )
 
-        input_path = dataframes_dir / "merged_df_with_variables.parquet"
-        output_path = dataframes_dir / "merged_df_with_z_vb.parquet"
 
-        # Läs in data, z-standardisera och spara den nya filen
-        df = pd.read_parquet(input_path)
-        df_z = z_standardized_vb(df)
+project_root = Path.cwd().resolve()
 
-        # Kontrollera coverage för de z-standardiserade variablerna
-        z_columns = [f"z_{f}" for f in features_to_zscore]
-        print(factor_coverage(df_z, z_columns).to_string(index=False))
+dataframes_dir = (
 
-        # Droppa originalfaktorerna efter att z-kolumnerna har skapats (obs använder inte längre denna rad))
-        # cols_to_drop = [c for c in features_to_zscore if c in df_z.columns]
-        # df_z = df_z.drop(columns=cols_to_drop)
+        project_root / "Dataframes"
 
-        # Spara den nya filen med de z-standardiserade variablerna
-        df_z.to_parquet(output_path, index=False)
+        if (project_root / "Dataframes").exists()
 
-        # print(df_z.head(50))
-        # print(df_z.shape)
-        # print(df_z.columns)
+        else project_root / "Data" / "Dataframes"
+
+)
+
+
+input_path = dataframes_dir / "merged_df_with_variables.parquet"
+
+output_path = dataframes_dir / "merged_df_with_z_vb.parquet"
+
+
+# Läs in data, z-standardisera och spara den nya filen
+
+df = pd.read_parquet(input_path)
+
+df_z = z_standardized_vb(df)
+
+
+# Kontrollera coverage för de z-standardiserade variablerna
+
+z_columns = [f"z_{f}" for f in features_to_zscore]
+
+print(factor_coverage(df_z, z_columns).to_string(index=False))
+
+
+# Droppa originalfaktorerna efter att z-kolumnerna har skapats (obs använder inte längre denna rad))
+# cols_to_drop = [c for c in features_to_zscore if c in df_z.columns]
+# df_z = df_z.drop(columns=cols_to_drop)
+
+
+# Spara den nya filen med de z-standardiserade variablerna
+
+df_z.to_parquet(output_path, index=False)
+
+
+# print(df_z.head(50))
+
+# print(df_z.shape)
+
+# print(df_z.columns)
 
 
 # df4 = pd.read_parquet("Data/Dataframes/merged_df_with_z_vb.parquet")
@@ -99,7 +119,7 @@ def z_standardize_time_vb(df, columns, prefix="z_", min_periods=12):
     return df
 
 # Läs fil
-df1= pd.read_parquet("Data/Dataframes/merged_df_with_z_vb.parquet")
+df1= pd.read_parquet(output_path)
 
 # Kolumner att standardisera
 params = [
@@ -121,7 +141,7 @@ df1 = z_standardize_time_vb(df1, z_cols, prefix="z_")
 # df1 = df1.drop(columns=z_cols)
 
 # Spara 
-df1.to_parquet("Data/Dataframes/merged_df_with_z_vb.parquet", index=False)
+df1.to_parquet(output_path, index=False)
 
 # #snabb kontroll 
 # print(df1.head(50))
@@ -130,7 +150,7 @@ print(df1.columns)
 
 
 # # statistisk kontroll 
-df = pd.read_parquet("Data/Dataframes/merged_df_with_z_vb.parquet")
+df = pd.read_parquet(output_path)
 print("Factor coverage:")
 print(factor_coverage(df, ["z_" + c for c in z_cols]).to_string(index=False))
 
