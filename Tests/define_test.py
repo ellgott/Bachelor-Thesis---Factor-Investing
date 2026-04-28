@@ -5,6 +5,7 @@ import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from Tests.ValidationV1_sc import *
 import matplotlib.pyplot as plt
+from scipy import stats
 
 
 def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name, layers=None):
@@ -20,7 +21,8 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
     meta_vals = Model.test_meta
     true_price = [dic['prc_f'] for dic in meta_vals]
     predicted_price = [dic['prc_t']*pred for dic,pred in zip(meta_vals,predicted_return)]
-
+    std_predict = np.std(predicted_return)
+    std_true = np.std(true_return)
     # Kör tester - börjar med Olles
 
     all_results = run_all_validation(true_price, predicted_price, true_return, predicted_return, meta_vals, dt, k=None, top_n=10, bottom_n=10)
@@ -30,8 +32,16 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
     reg_metrics = all_results['regression_metrics']
     test_results = portfolio_metrics | ic_metrics | reg_metrics
 
-    test_results['Covariance'] = np.corrcoef(predicted_return, true_return)[0,1]
-    test_results['Mean_overshoot'] = np.sum([p-t for p,t in zip(predicted_return, true_return)])/len(true_return)
+    korr = np.corrcoef(predicted_return, true_return)[0,1]
+    z_score = korr / (1/np.sqrt(len(true_return)))
+    p_two_tailed = 2 * (1 - stats.norm.cdf(abs(z_score)))
+
+    test_results['Korrelation'] = korr
+    test_results['Standardavvikelse'] = std_predict
+    test_results['Z-score'] = z_score
+    test_results['R2'] = korr**2
+    test_results['p-värde'] = p_two_tailed
+
 
     if len(parameters) >= 20:
         parametrar = 'All'
@@ -39,25 +49,26 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
         parametrar = 'Selected'
     # Logga parametrar och resultat
 
-    training_specifications = {'Training dates': train_span, 
-                  'Training Months': Model.trained_months,
-                  'Months predicted ahead': dt,
-                  'Regression type': reg_name,
-                  'Test dates': test_span,
-                  'Training parameters': parameter_name,
-                  'Datapoints used in training': Model.data_points,
+    training_specifications = {'Träningsdatum': train_span, 
+                  'Antal månader': Model.trained_months,
+                  'dt': dt,
+                  'Regression': reg_name,
+                  'Testdatum': test_span,
+                  'Variabelgrupp': parameter_name,
+                  'Antal datapunkter': Model.data_points,
                   'Hidden layers': layers
     }
 
     mlflow.set_experiment(experiment_name) # Skapar ett experiment med rubrik
 
-    with mlflow.start_run(run_name=f'{reg_name} Evaluation'): # Starta logging
+    with mlflow.start_run(run_name=f'{reg_name} Evaluering'): # Starta logging
 
         for key, param in training_specifications.items(): # Lägger till alla parametrar i experimentet
             mlflow.log_param(key, param)
 
         mlflow.set_tag(reg_name, dt, test_span[0])# Lägger till egna tags om man vill
-        mlflow.set_tag('Kortare tester', dt, test_span[0])
+        mlflow.set_tag('Cut Outliers', True)
+        mlflow.set_tag('Inverterad', False)
 
         for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
             mlflow.log_metric(test, result)
@@ -65,8 +76,11 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
     print("Added in mlflow")
 
     print(np.corrcoef(predicted_return, true_return))
-    """
-    plt.plot(np.arange(len(true_return)), true_return, label='True')
-    plt.plot(np.arange(len(true_return)), predicted_return, label='Predicted')
-    plt.legend()
-    plt.show()"""
+
+    #plt.plot(np.arange(len(true_return)), true_return*100, alpha=0.6)
+    #plt.plot(np.arange(len(true_return)), predicted_return*100, label=f'Förutspådd utveckling (korrelation {np.round(,3)})', alpha=1.0)
+    #plt.xlabel('Mätpunkter')
+    #plt.ylabel('Avkastning [%]')
+    #plt.suptitle('Prediktionsjämförelse')
+    #plt.legend()
+    #plt.show()
