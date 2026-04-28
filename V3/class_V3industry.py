@@ -17,7 +17,7 @@ from enum import Enum
 
 import warnings
 
-from V1.Parametrar_enum import Groups_Tom_with_VIX, Sentiment_factors
+from V1.Parametrar_enum import Groups
 
 warnings.filterwarnings("ignore")
 
@@ -125,24 +125,16 @@ class FactorInvestingModel:
 
     def chooseParameters(self, parameters, time_span, dt):
 
-        # Återställ datan så att tidigare branschtest/gruppfeatures inte ligger kvar på fel sätt
+        # Återställ datan så att tidigare branschtest/gruppfeatures inte ligger kvar
         self.df = self.raw_df.copy()
 
         self.original_parameters = parameters
 
+        # Bygger endast gruppfeatures om vanliga Groups skickas in
         self._build_selected_group_features(parameters)
-        self._build_selected_group_sentiment_interactions(parameters)
 
+        # Lista med alla valda parametrar i str-format
         self.parameters = [self._parameter_name(p) for p in parameters]
-
-        if any(isinstance(p, Groups_Tom_with_VIX) and getattr(p, "is_group", False) for p in parameters):
-            interaction_parameters = [
-                f"{p.name}_x_{s.value}"
-                for p in parameters
-                if isinstance(p, Groups_Tom_with_VIX) and getattr(p, "is_group", False)
-                for s in Sentiment_factors.all()
-            ]
-            self.parameters += interaction_parameters
 
         self.dt = dt
 
@@ -176,8 +168,9 @@ class FactorInvestingModel:
     # --------------------------------------------------------------------------
     # Enumklasser för att hantera parametrar och grupper av parametrar
     # --------------------------------------------------------------------------
+
     def _has_groups(self, parameters):
-        return any(getattr(p, "is_group", False) for p in parameters)
+        return any(isinstance(p, Groups) for p in parameters)
 
     def _parameter_name(self, p):
         if isinstance(p, str):
@@ -191,29 +184,8 @@ class FactorInvestingModel:
             return
 
         for p in parameters:
-            if getattr(p, "is_group", False):
+            if isinstance(p, Groups):
                 self.df[p.name] = p.compute(self.df)
-
-    def _build_selected_group_sentiment_interactions(self, parameters):
-        if not self._has_groups(parameters):
-            return
-
-        for p in parameters:
-            if not isinstance(p, Groups_Tom_with_VIX):
-                continue
-
-            if not getattr(p, "is_group", False):
-                continue
-
-            group_name = p.name
-
-            if group_name not in self.df.columns:
-                self.df[group_name] = p.compute(self.df)
-
-            for s in Sentiment_factors.all():
-                sentiment_name = s.value
-                interaction_name = f"{group_name}_x_{sentiment_name}"
-                self.df[interaction_name] = self.df[group_name] * self.df[sentiment_name]
 
     def buildFloatMatrice(self, test=False):
         """Bygger matriser med alla valda parametrar i det valda tidsspannet"""
@@ -251,6 +223,12 @@ class FactorInvestingModel:
         # Ta bort rader där vi saknar framtida värde
         df_filtered = df_filtered.dropna(subset=["Return_ahead"]).copy()
 
+        # Om det inte finns någon data kvar efter target-beräkning
+        if len(df_filtered) == 0:
+            print("No rows left after Return_ahead calculation.")
+            self._set_empty_matrices(test=test, num_months=num_months)
+            return
+
         # Medelavkastning per datum, beräknad på hela tillgängliga urvalet
         # innan industrifiltret appliceras.
         df_filtered["Mean_return_ahead"] = df_filtered.groupby(self.date_col)["Return_ahead"].transform("mean")
@@ -268,6 +246,12 @@ class FactorInvestingModel:
         # Branschfilter appliceras efter att target/benchmark har beräknats
         if self.industry_filter is not None:
             df_filtered = df_filtered[df_filtered[self.industry_col] == self.industry_filter].copy()
+
+        # Om branschfiltret ger tom data
+        if len(df_filtered) == 0:
+            print(f"No rows left after industry filter: {self.industry_filter}")
+            self._set_empty_matrices(test=test, num_months=num_months)
+            return
 
         print(f'Mean of excess return: {np.sum(df_filtered["Excess_return"]) / len(df_filtered["Excess_return"])}')
 
@@ -349,7 +333,29 @@ class FactorInvestingModel:
 
             print(f"X shape: {self.float_X.shape}")
             print(f"y shape: {self.float_y.shape}")
-            print(f"Mean of excess y: {np.sum(self.float_y) / len(self.float_y)}")
+
+            if len(self.float_y) > 0:
+                print(f"Mean of excess y: {np.sum(self.float_y) / len(self.float_y)}")
+            else:
+                print("Mean of excess y: NaN")
+
+    def _set_empty_matrices(self, test=False, num_months=0):
+        if test is True:
+            self.test_X = np.empty((0, 0), dtype=float)
+            self.test_y = np.asarray([], dtype=float)
+            self.test_return = np.asarray([], dtype=float)
+            self.test_meta = []
+            self.test_n_obs = 0
+            self.test_n_firms = 0
+        else:
+            self.float_X = np.empty((0, 0), dtype=float)
+            self.float_y = np.asarray([], dtype=float)
+            self.float_return = np.asarray([], dtype=float)
+            self.float_meta = []
+            self.data_points = 0
+            self.trained_months = num_months
+            self.n_obs = 0
+            self.n_firms = 0
 
     def _runRidge(self):
         if not hasattr(self, "float_X") or not hasattr(self, "float_y"):
@@ -506,8 +512,6 @@ class FactorInvestingModel:
         self.buildFloatMatrice(test=True)
 
         y_true_excess = self.test_y
-        y_true_return = self.test_return
-
         X = self.test_X
 
         y_pred_excess = self.model.predict(X)
