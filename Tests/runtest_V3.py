@@ -9,12 +9,14 @@ from V3.class_V3 import FactorInvestingModel
 from define_test import runModelTesting
 
 
-experiment_name = 'Filtered outliers + dt in training - Short Span'
-
+#experiment_name = 'Filtered outliers + dt in training - Short Span'
+experiment_name = "Test Grupp2"
+"""
 parameter_list = {'Z_parametrar': z_parametrar.all(),  
                   "VIX": Groups_Tom_with_VIX.all(),
                   "Groups Tom": Groups_Tom.all()}
-
+"""
+parameter_list = {"Test_grupp": Groups.all()}
 
 # Short spans
 train_short = [['2006-01', '2008-01'], ['2008-01', '2010-01'], ['2010-01', '2012-01'], 
@@ -67,6 +69,10 @@ for test_span, train_span in zip(test_med, train_med): # Long/medium/short span
 
 
 # Man kan också spara sina färdigtränade modeller på mlflow, och ladda dem igen senare utan att behöva träna om dem, sortera dem efter resultat osv
+
+
+
+
 
 
 
