@@ -129,21 +129,49 @@ def compute_ic_metrics(eval_df):
 
 
 
-def build_portfolio_returns(eval_df, top_n=10, bottom_n=10):
+def build_portfolio_returns(
+    eval_df,
+    dt_months=1,
+    quantile=0.10,
+    min_universe_size=30,
+    robust_universe_threshold=500,
+    robust_n=10
+):
     """
-    Bygger månatliga portföljreturer baserat på predikterad avkastning.
+    Bygger portföljreturer baserat på predikterad avkastning.
 
-    Long: top_n aktier med högst ret_pred
-    Short: bottom_n aktier med lägst ret_pred
+    Primär portfölj:
+        Long: topp 10 % av aktierna
+        Short: botten 10 % av aktierna
+        Return: long_ret - short_ret
+
+    Kompletterande portfölj:
+        Long-only: topp 10 %
+
+    Robusthetsportfölj:
+        Om universumet har fler än 500 aktier:
+            Long: topp 10 aktier
+            Short: botten 10 aktier
+
+    Portföljen rekonstrueras endast var dt_months:e månad.
 
     Args:
         eval_df: DataFrame från build_eval_df()
-        top_n: antal long-positioner
-        bottom_n: antal short-positioner
+        dt_months: prediktionshorisont och hållperiod i månader
+        quantile: andel aktier per ben, default 10 %
+        min_universe_size: minsta antal aktier för att portfölj ska konstrueras
+        robust_universe_threshold: minsta universumstorlek för robust top/bottom 10-test
+        robust_n: antal aktier per ben i robusthetstestet
 
     Returns:
-        pd.DataFrame med månatliga portföljreturer
+        pd.DataFrame med portföljreturer per rekonstruktionstidpunkt
     """
+    if dt_months <= 0:
+        raise ValueError("dt_months must be > 0.")
+
+    if not (0 < quantile < 0.5):
+        raise ValueError("quantile must be between 0 and 0.5.")
+
     df = eval_df.copy()
 
     required_cols = ["date_t", "ret_pred", "ret_true"]
@@ -154,30 +182,70 @@ def build_portfolio_returns(eval_df, top_n=10, bottom_n=10):
     df["date_t"] = pd.to_datetime(df["date_t"])
     df["year_month"] = df["date_t"].dt.to_period("M")
 
+    all_months = sorted(df["year_month"].dropna().unique())
+    rebalance_months = all_months[::dt_months]
+
     rows = []
 
-    for ym, group in df.groupby("year_month"):
-        group = group.dropna(subset=["ret_pred", "ret_true"]).copy()
+    for ym in rebalance_months:
+        group = df[df["year_month"] == ym].copy()
+        group = group.dropna(subset=["ret_pred", "ret_true"])
 
-        if len(group) < max(top_n, bottom_n):
+        n_universe = len(group)
+
+        if n_universe < min_universe_size:
             continue
 
         group = group.sort_values("ret_pred", ascending=False)
 
-        long_leg = group.head(top_n)
-        short_leg = group.tail(bottom_n)
+        # Primär decilbaserad portfölj
+        n_quantile = max(1, int(np.floor(quantile * n_universe)))
 
-        long_ret = long_leg["ret_true"].mean()
-        short_ret = short_leg["ret_true"].mean()
-        long_short_ret = long_ret - short_ret
+        long_10pct = group.head(n_quantile)
+        short_10pct = group.tail(n_quantile)
+
+        long_10pct_ret = long_10pct["ret_true"].mean()
+        short_10pct_ret = short_10pct["ret_true"].mean()
+        long_short_10pct_ret = long_10pct_ret - short_10pct_ret
+
+        # Robusthetsportfölj: endast för stora universum
+        if n_universe > robust_universe_threshold and n_universe >= 2 * robust_n:
+            long_top10 = group.head(robust_n)
+            short_bottom10 = group.tail(robust_n)
+
+            long_top10_ret = long_top10["ret_true"].mean()
+            short_bottom10_ret = short_bottom10["ret_true"].mean()
+            long_short_top10_ret = long_top10_ret - short_bottom10_ret
+
+            n_long_top10 = len(long_top10)
+            n_short_bottom10 = len(short_bottom10)
+        else:
+            long_top10_ret = np.nan
+            short_bottom10_ret = np.nan
+            long_short_top10_ret = np.nan
+            n_long_top10 = 0
+            n_short_bottom10 = 0
 
         rows.append({
             "year_month": ym,
-            "long_ret": long_ret,
-            "short_ret": short_ret,
-            "long_short_ret": long_short_ret,
-            "n_long": len(long_leg),
-            "n_short": len(short_leg)
+            "n_universe": n_universe,
+
+            # Primärt mått: long-short topp/botten 10 %
+            "long_10pct_ret": long_10pct_ret,
+            "short_10pct_ret": short_10pct_ret,
+            "long_short_10pct_ret": long_short_10pct_ret,
+            "n_long_10pct": len(long_10pct),
+            "n_short_10pct": len(short_10pct),
+
+            # Kompletterande mått: long-only topp 10 %
+            "long_only_10pct_ret": long_10pct_ret,
+
+            # Robusthetsmått: top/bottom 10 för N > 500
+            "long_top10_ret": long_top10_ret,
+            "short_bottom10_ret": short_bottom10_ret,
+            "long_short_top10_ret": long_short_top10_ret,
+            "n_long_top10": n_long_top10,
+            "n_short_bottom10": n_short_bottom10
         })
 
     portfolio_df = pd.DataFrame(rows)
@@ -186,66 +254,128 @@ def build_portfolio_returns(eval_df, top_n=10, bottom_n=10):
         return portfolio_df
 
     portfolio_df["year_month"] = portfolio_df["year_month"].astype(str)
+
     return portfolio_df
 
 
 
-
-def compute_turnover(eval_df, top_n=10, bottom_n=10):
+def compute_turnover(
+    eval_df,
+    dt_months=1,
+    quantile=0.10,
+    min_universe_size=30,
+    robust_universe_threshold=500,
+    robust_n=10
+):
     """
-    Beräknar enkel turnover mellan månader baserat på förändring i long/short-innehav.
+    Beräknar turnover mellan rekonstruktionstillfällen.
 
-    Args:
-        eval_df: DataFrame från build_eval_df()
-        top_n: antal long-positioner
-        bottom_n: antal short-positioner
+    Returnerar turnover för:
+        - primär long-short topp/botten 10 %
+        - kompletterande long-only topp 10 %
+        - robust top/bottom 10 om N > 500
 
-    Returns:
-        float
+    Kräver en identifieringskolumn, t.ex. company, PERMNO, ticker eller gvkey.
     """
+    if dt_months <= 0:
+        raise ValueError("dt_months must be > 0.")
+
+    if not (0 < quantile < 0.5):
+        raise ValueError("quantile must be between 0 and 0.5.")
+
     df = eval_df.copy()
 
-    if "company" not in df.columns:
-        return np.nan
+    id_candidates = ["company", "PERMNO", "permno", "ticker", "TICKER", "gvkey", "GVKEY"]
+    id_col = next((col for col in id_candidates if col in df.columns), None)
+
+    if id_col is None:
+        return {
+            "turnover_long_short_10pct": np.nan,
+            "turnover_long_only_10pct": np.nan,
+            "turnover_long_short_top10": np.nan
+        }
 
     df["date_t"] = pd.to_datetime(df["date_t"])
     df["year_month"] = df["date_t"].dt.to_period("M")
 
-    monthly_positions = []
+    all_months = sorted(df["year_month"].dropna().unique())
+    rebalance_months = all_months[::dt_months]
 
-    for ym, group in df.groupby("year_month"):
-        group = group.dropna(subset=["ret_pred"]).copy()
-        if len(group) < max(top_n, bottom_n):
+    positions_10pct = []
+    positions_top10 = []
+
+    for ym in rebalance_months:
+        group = df[df["year_month"] == ym].copy()
+        group = group.dropna(subset=["ret_pred"])
+
+        n_universe = len(group)
+
+        if n_universe < min_universe_size:
             continue
 
         group = group.sort_values("ret_pred", ascending=False)
-        long_names = set(group.head(top_n)["company"])
-        short_names = set(group.tail(bottom_n)["company"])
 
-        monthly_positions.append({
+        n_quantile = max(1, int(np.floor(quantile * n_universe)))
+
+        long_10pct_set = set(group.head(n_quantile)[id_col])
+        short_10pct_set = set(group.tail(n_quantile)[id_col])
+
+        positions_10pct.append({
             "year_month": ym,
-            "long_set": long_names,
-            "short_set": short_names
+            "long_set": long_10pct_set,
+            "short_set": short_10pct_set,
+            "n_long": len(long_10pct_set),
+            "n_short": len(short_10pct_set)
         })
 
-    if len(monthly_positions) < 2:
-        return np.nan
+        if n_universe > robust_universe_threshold and n_universe >= 2 * robust_n:
+            long_top10_set = set(group.head(robust_n)[id_col])
+            short_bottom10_set = set(group.tail(robust_n)[id_col])
 
-    turnovers = []
+            positions_top10.append({
+                "year_month": ym,
+                "long_set": long_top10_set,
+                "short_set": short_bottom10_set,
+                "n_long": len(long_top10_set),
+                "n_short": len(short_bottom10_set)
+            })
 
-    for prev, curr in zip(monthly_positions[:-1], monthly_positions[1:]):
-        long_overlap = len(prev["long_set"].intersection(curr["long_set"]))
-        short_overlap = len(prev["short_set"].intersection(curr["short_set"]))
+    def _avg_long_short_turnover(positions):
+        if len(positions) < 2:
+            return np.nan
 
-        long_turn = 1 - (long_overlap / top_n if top_n > 0 else 0)
-        short_turn = 1 - (short_overlap / bottom_n if bottom_n > 0 else 0)
+        turnovers = []
 
-        avg_turn = (long_turn + short_turn) / 2
-        turnovers.append(avg_turn)
+        for prev, curr in zip(positions[:-1], positions[1:]):
+            long_overlap = len(prev["long_set"].intersection(curr["long_set"]))
+            short_overlap = len(prev["short_set"].intersection(curr["short_set"]))
 
-    return float(np.mean(turnovers)) if len(turnovers) > 0 else np.nan
+            long_turn = 1 - long_overlap / prev["n_long"] if prev["n_long"] > 0 else np.nan
+            short_turn = 1 - short_overlap / prev["n_short"] if prev["n_short"] > 0 else np.nan
 
+            avg_turn = np.nanmean([long_turn, short_turn])
+            turnovers.append(avg_turn)
 
+        return float(np.nanmean(turnovers)) if len(turnovers) > 0 else np.nan
+
+    def _avg_long_only_turnover(positions):
+        if len(positions) < 2:
+            return np.nan
+
+        turnovers = []
+
+        for prev, curr in zip(positions[:-1], positions[1:]):
+            long_overlap = len(prev["long_set"].intersection(curr["long_set"]))
+            long_turn = 1 - long_overlap / prev["n_long"] if prev["n_long"] > 0 else np.nan
+            turnovers.append(long_turn)
+
+        return float(np.nanmean(turnovers)) if len(turnovers) > 0 else np.nan
+
+    return {
+        "turnover_long_short_10pct": _avg_long_short_turnover(positions_10pct),
+        "turnover_long_only_10pct": _avg_long_only_turnover(positions_10pct),
+        "turnover_long_short_top10": _avg_long_short_turnover(positions_top10)
+    }
 
 def compute_portfolio_metrics(
     portfolio_df,
@@ -292,8 +422,8 @@ def compute_portfolio_metrics(
             "Mean_Period_Return": np.nan,
             "Mean_Monthly_Equivalent_Return": np.nan,
             "Realized_Monthly_Compound_Return": np.nan,
-            "Årlig avkastning": np.nan,
-            "Volatilitet": np.nan,
+            "Ann_Return": np.nan,
+            "Volatility": np.nan,
             "Sharpe": np.nan,
             "Max_Drawdown": np.nan,
             "Hit_Rate": np.nan,
@@ -345,8 +475,8 @@ def compute_portfolio_metrics(
         "Mean_Period_Return": mean_ret,
         "Mean_Monthly_Equivalent_Return": mean_monthly_equiv_ret,
         "Realized_Monthly_Compound_Return": realized_monthly_compound_ret,
-        "Årlig Avkastning": ann_return,
-        "Volatilitet": ann_vol,
+        "Ann_Return": ann_return,
+        "Volatility": ann_vol,
         "Sharpe": sharpe,
         "Max_Drawdown": max_dd,
         "Hit_Rate": hit_rate,
@@ -355,11 +485,63 @@ def compute_portfolio_metrics(
     }
 
 
+def compute_all_portfolio_metrics(portfolio_df, dt_months, turnover_values):
+    """
+    Beräknar portföljmått för samtliga nydefinierade portföljer.
+
+    Returnerar en dictionary med:
+        - primary_long_short_10pct
+        - complementary_long_only_10pct
+        - robust_long_short_top10
+    """
+
+    primary_ls_metrics = compute_portfolio_metrics(
+        portfolio_df=portfolio_df,
+        return_col="long_short_10pct_ret",
+        dt_months=dt_months,
+        turnover=turnover_values.get("turnover_long_short_10pct", np.nan)
+    )
+
+    long_only_metrics = compute_portfolio_metrics(
+        portfolio_df=portfolio_df,
+        return_col="long_only_10pct_ret",
+        dt_months=dt_months,
+        turnover=turnover_values.get("turnover_long_only_10pct", np.nan)
+    )
+
+    robust_top10_metrics = compute_portfolio_metrics(
+        portfolio_df=portfolio_df,
+        return_col="long_short_top10_ret",
+        dt_months=dt_months,
+        turnover=turnover_values.get("turnover_long_short_top10", np.nan)
+    )
+
+    return {
+        "primary_long_short_10pct": primary_ls_metrics,
+        "complementary_long_only_10pct": long_only_metrics,
+        "robust_long_short_top10": robust_top10_metrics
+    }
+
 def make_validation_row(model_name, reg_metrics, ic_metrics, portfolio_metrics):
     """
     Slår ihop alla metrics till en rad för resultattabell.
+
+    Huvudkolumnerna för portföljmått behålls som tidigare:
+        Ann_Return, Volatility, Sharpe, Max_Drawdown, Hit_Rate, Turnover, Portfolio_Months
+
+    Dessa avser nu den primära portföljen:
+        long-short topp/botten 10 %
+
+    Kompletterande mått läggs till med prefix:
+        LongOnly_10pct_*
+        Robust_LS_Top10_*
     """
-    return {
+
+    primary_metrics = portfolio_metrics.get("primary_long_short_10pct", {})
+    long_only_metrics = portfolio_metrics.get("complementary_long_only_10pct", {})
+    robust_metrics = portfolio_metrics.get("robust_long_short_top10", {})
+
+    row = {
         "Model": model_name,
 
         # Regression metrics
@@ -376,19 +558,47 @@ def make_validation_row(model_name, reg_metrics, ic_metrics, portfolio_metrics):
         "Pct_Positive_IC": ic_metrics.get("Pct_Positive_IC", np.nan),
         "IC_Months": ic_metrics.get("IC_Months", np.nan),
 
-        # Portfolio metrics
-        "Mean_Period_Return": portfolio_metrics.get("Mean_Period_Return", np.nan),
-        "Mean_Monthly_Equivalent_Return": portfolio_metrics.get("Mean_Monthly_Equivalent_Return", np.nan),
-        "Realized_Monthly_Compound_Return": portfolio_metrics.get("Realized_Monthly_Compound_Return", np.nan),
-        "Ann_Return": portfolio_metrics.get("Ann_Return", np.nan),
-        "Volatility": portfolio_metrics.get("Volatility", np.nan),
-        "Sharpe": portfolio_metrics.get("Sharpe", np.nan),
-        "Max_Drawdown": portfolio_metrics.get("Max_Drawdown", np.nan),
-        "Hit_Rate": portfolio_metrics.get("Hit_Rate", np.nan),
-        "Turnover": portfolio_metrics.get("Turnover", np.nan),
-        "Portfolio_Months": portfolio_metrics.get("Months", np.nan)
+        # Primärt portföljmått:
+        # long-short topp/botten 10 %
+        "Mean_Period_Return": primary_metrics.get("Mean_Period_Return", np.nan),
+        "Mean_Monthly_Equivalent_Return": primary_metrics.get("Mean_Monthly_Equivalent_Return", np.nan),
+        "Realized_Monthly_Compound_Return": primary_metrics.get("Realized_Monthly_Compound_Return", np.nan),
+        "Ann_Return": primary_metrics.get("Ann_Return", np.nan),
+        "Volatility": primary_metrics.get("Volatility", np.nan),
+        "Sharpe": primary_metrics.get("Sharpe", np.nan),
+        "Max_Drawdown": primary_metrics.get("Max_Drawdown", np.nan),
+        "Hit_Rate": primary_metrics.get("Hit_Rate", np.nan),
+        "Turnover": primary_metrics.get("Turnover", np.nan),
+        "Portfolio_Months": primary_metrics.get("Months", np.nan),
+
+        # Kompletterande portföljmått:
+        # long-only topp 10 %
+        "LongOnly_10pct_Mean_Period_Return": long_only_metrics.get("Mean_Period_Return", np.nan),
+        "LongOnly_10pct_Mean_Monthly_Equivalent_Return": long_only_metrics.get("Mean_Monthly_Equivalent_Return", np.nan),
+        "LongOnly_10pct_Realized_Monthly_Compound_Return": long_only_metrics.get("Realized_Monthly_Compound_Return", np.nan),
+        "LongOnly_10pct_Ann_Return": long_only_metrics.get("Ann_Return", np.nan),
+        "LongOnly_10pct_Volatility": long_only_metrics.get("Volatility", np.nan),
+        "LongOnly_10pct_Sharpe": long_only_metrics.get("Sharpe", np.nan),
+        "LongOnly_10pct_Max_Drawdown": long_only_metrics.get("Max_Drawdown", np.nan),
+        "LongOnly_10pct_Hit_Rate": long_only_metrics.get("Hit_Rate", np.nan),
+        "LongOnly_10pct_Turnover": long_only_metrics.get("Turnover", np.nan),
+        "LongOnly_10pct_Portfolio_Months": long_only_metrics.get("Months", np.nan),
+
+        # Robusthetsmått:
+        # top/bottom 10 long-short endast om N > 500
+        "Robust_LS_Top10_Mean_Period_Return": robust_metrics.get("Mean_Period_Return", np.nan),
+        "Robust_LS_Top10_Mean_Monthly_Equivalent_Return": robust_metrics.get("Mean_Monthly_Equivalent_Return", np.nan),
+        "Robust_LS_Top10_Realized_Monthly_Compound_Return": robust_metrics.get("Realized_Monthly_Compound_Return", np.nan),
+        "Robust_LS_Top10_Ann_Return": robust_metrics.get("Ann_Return", np.nan),
+        "Robust_LS_Top10_Volatility": robust_metrics.get("Volatility", np.nan),
+        "Robust_LS_Top10_Sharpe": robust_metrics.get("Sharpe", np.nan),
+        "Robust_LS_Top10_Max_Drawdown": robust_metrics.get("Max_Drawdown", np.nan),
+        "Robust_LS_Top10_Hit_Rate": robust_metrics.get("Hit_Rate", np.nan),
+        "Robust_LS_Top10_Turnover": robust_metrics.get("Turnover", np.nan),
+        "Robust_LS_Top10_Portfolio_Months": robust_metrics.get("Months", np.nan),
     }
 
+    return row
 
 def validate_model(
     model,
@@ -428,8 +638,8 @@ def validate_model(
     )
 
     reg_metrics = compute_regression_metrics(
-        y_true=eval_df["y_true_price"],
-        y_pred=eval_df["y_pred_price"],
+        y_true=eval_df["ret_true"],
+        y_pred=eval_df["ret_pred"],
         k=k
     )
 
@@ -437,21 +647,26 @@ def validate_model(
 
     portfolio_df = build_portfolio_returns(
         eval_df,
-        top_n=top_n,
-        bottom_n=bottom_n
-    )
-
-    turnover_val = compute_turnover(
-        eval_df,
-        top_n=top_n,
-        bottom_n=bottom_n
-    )
-
-    portfolio_metrics = compute_portfolio_metrics(
-        portfolio_df,
-        return_col="long_short_ret",
         dt_months=dt_months,
-        turnover=turnover_val
+        quantile=0.10,
+        min_universe_size=30,
+        robust_universe_threshold=500,
+        robust_n=10
+    )
+
+    turnover_values = compute_turnover(
+        eval_df,
+        dt_months=dt_months,
+        quantile=0.10,
+        min_universe_size=30,
+        robust_universe_threshold=500,
+        robust_n=10
+    )
+
+    portfolio_metrics = compute_all_portfolio_metrics(
+        portfolio_df=portfolio_df,
+        dt_months=dt_months,
+        turnover_values=turnover_values
     )
 
     results_row = make_validation_row(
@@ -473,7 +688,8 @@ def run_all_validation(
     dt_months,
     k=None,
     top_n=10,
-    bottom_n=10
+    bottom_n=10,
+    model_name="Model"
 ):
     """
     Kör hela valideringspipen när true/pred redan finns framräknade.
@@ -510,21 +726,33 @@ def run_all_validation(
 
     portfolio_df = build_portfolio_returns(
         eval_df,
-        top_n=top_n,
-        bottom_n=bottom_n
-    )
-
-    turnover_val = compute_turnover(
-        eval_df,
-        top_n=top_n,
-        bottom_n=bottom_n
-    )
-
-    portfolio_metrics = compute_portfolio_metrics(
-        portfolio_df,
-        return_col="long_short_ret",
         dt_months=dt_months,
-        turnover=turnover_val
+        quantile=0.10,
+        min_universe_size=30,
+        robust_universe_threshold=500,
+        robust_n=10
+    )
+
+    turnover_values = compute_turnover(
+        eval_df,
+        dt_months=dt_months,
+        quantile=0.10,
+        min_universe_size=30,
+        robust_universe_threshold=500,
+        robust_n=10
+    )
+
+    portfolio_metrics = compute_all_portfolio_metrics(
+        portfolio_df=portfolio_df,
+        dt_months=dt_months,
+        turnover_values=turnover_values
+    )
+
+    results_row = make_validation_row(
+        model_name=model_name,
+        reg_metrics=reg_metrics,
+        ic_metrics=ic_metrics,
+        portfolio_metrics=portfolio_metrics
     )
 
     return {
@@ -532,7 +760,9 @@ def run_all_validation(
         "portfolio_df": portfolio_df,
         "regression_metrics": reg_metrics,
         "ic_metrics": ic_metrics,
-        "portfolio_metrics": portfolio_metrics
+        "portfolio_metrics": portfolio_metrics,
+        "turnover_values": turnover_values,
+        "results_row": results_row
     }
 
 
@@ -549,6 +779,8 @@ def extract_ic_table(results_df):
 def extract_portfolio_table(results_df):
     cols = [
         "Model",
+
+        # Huvudmått: primär long-short topp/botten 10 %
         "Mean_Period_Return",
         "Mean_Monthly_Equivalent_Return",
         "Realized_Monthly_Compound_Return",
@@ -558,8 +790,32 @@ def extract_portfolio_table(results_df):
         "Max_Drawdown",
         "Hit_Rate",
         "Turnover",
-        "Portfolio_Months"
-    ]
-    return results_df[cols].copy()
+        "Portfolio_Months",
 
-    
+        # Kompletterande mått: long-only topp 10 %
+        "LongOnly_10pct_Mean_Period_Return",
+        "LongOnly_10pct_Mean_Monthly_Equivalent_Return",
+        "LongOnly_10pct_Realized_Monthly_Compound_Return",
+        "LongOnly_10pct_Ann_Return",
+        "LongOnly_10pct_Volatility",
+        "LongOnly_10pct_Sharpe",
+        "LongOnly_10pct_Max_Drawdown",
+        "LongOnly_10pct_Hit_Rate",
+        "LongOnly_10pct_Turnover",
+        "LongOnly_10pct_Portfolio_Months",
+
+        # Robusthetsmått: top/bottom 10 om N > 500
+        "Robust_LS_Top10_Mean_Period_Return",
+        "Robust_LS_Top10_Mean_Monthly_Equivalent_Return",
+        "Robust_LS_Top10_Realized_Monthly_Compound_Return",
+        "Robust_LS_Top10_Ann_Return",
+        "Robust_LS_Top10_Volatility",
+        "Robust_LS_Top10_Sharpe",
+        "Robust_LS_Top10_Max_Drawdown",
+        "Robust_LS_Top10_Hit_Rate",
+        "Robust_LS_Top10_Turnover",
+        "Robust_LS_Top10_Portfolio_Months"
+    ]
+
+    existing_cols = [col for col in cols if col in results_df.columns]
+    return results_df[existing_cols].copy()
