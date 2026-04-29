@@ -67,8 +67,8 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
             mlflow.log_param(key, param)
 
         mlflow.set_tag(reg_name, dt, test_span[0])# Lägger till egna tags om man vill
-        mlflow.set_tag('Cut Outliers', True)
-        mlflow.set_tag('Inverterad', False)
+        mlflow.set_tag('RMT', False)
+        mlflow.set_tag('LOG', True)
 
         for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
             mlflow.log_metric(test, result)
@@ -77,8 +77,8 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
 
     print(np.corrcoef(predicted_return, true_return))
 
-    #plt.plot(np.arange(len(true_return)), true_return*100, alpha=0.6)
-    #plt.plot(np.arange(len(true_return)), predicted_return*100, label=f'Förutspådd utveckling (korrelation {np.round(,3)})', alpha=1.0)
+    #plt.plot(np.arange(len(true_return)), true_return*100, alpha=0.6, label='Korrekt utveckling')
+    #plt.plot(np.arange(len(true_return)), predicted_return*100, label=f'Förutspådd utveckling', alpha=1.0)
     #plt.xlabel('Mätpunkter')
     #plt.ylabel('Avkastning [%]')
     #plt.suptitle('Prediktionsjämförelse')

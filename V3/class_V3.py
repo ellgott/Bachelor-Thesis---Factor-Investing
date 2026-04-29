@@ -5,7 +5,9 @@ import pymc as pm
 import arviz as az
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet, BayesianRidge
 from sklearn.neural_network import MLPRegressor
+from sklearn.preprocessing import StandardScaler
 from enum import Enum
+
 
 
 import warnings
@@ -149,6 +151,39 @@ class FactorInvestingModel():
                 interaction_name = f"{group_name}_x_{sentiment_name}"
                 self.df[interaction_name] = self.df[group_name] * self.df[sentiment_name]
 
+
+    def _RMT(self,X, Test=False):
+
+        '''Använder Random Matrix Theory för att separera variablernas beroenden'''
+
+        if Test == False:
+            N,P = X.shape
+
+            C_corr = np.corrcoef(X.T)
+
+            eigenvalues, V = np.linalg.eigh(C_corr)
+            E = np.diag(eigenvalues)
+
+            lam_max = (1+np.sqrt(P/N))**2 # maxvärde för egenvärdet för att det ska räknas som brus
+
+            lam_noise = np.sum([l for l in eigenvalues if l<lam_max])/len([l for l in eigenvalues if l<lam_max]) # Medelvärdet av brusiga egenvärden
+
+            for i in range(len(eigenvalues)): # Ersätter brusiga egenvärden
+                if E[i,i] < lam_max:
+                    E[i,i] = lam_noise
+
+            self.C_clean_sqrt = V@np.diag(np.sqrt(eigenvalues))@V.T
+
+            L_corr, V_corr = np.linalg.eigh(C_corr)
+
+            self.C_corr_inv_sqrt = V_corr @ np.diag(1.0 / np.sqrt(L_corr)) @ V_corr.T
+
+            X_denoised = X@self.C_corr_inv_sqrt@self.C_clean_sqrt
+        
+        if Test==True:
+            X_denoised = X@self.C_corr_inv_sqrt@self.C_clean_sqrt
+
+        return X_denoised
     
         
     def buildFloatMatrice(self, test=False):
@@ -157,6 +192,7 @@ class FactorInvestingModel():
 
         if test==False:
             (start_year, start_month), (end_year, end_month) = self.time_span
+            self.scaler = StandardScaler()
 
         else:
             (start_year, start_month), (end_year, end_month) = self.test_span
@@ -186,8 +222,6 @@ class FactorInvestingModel():
         # medel per datum
         df_filtered['Mean_return_ahead'] = df_filtered.groupby(self.date_col)['Return_ahead'].transform('mean')
 
-        #print(df_filtered[['Mean_return_ahead', 'Return_ahead', self.date_col, self.id_col]][:50])
-
         df_filtered['Excess_return'] = df_filtered['Return_ahead'] - df_filtered['Mean_return_ahead']
 
         lower_bound = np.percentile(df_filtered['Excess_return'], 1)  # Omformaterar högstavärdena av datan för att minska outliers
@@ -195,14 +229,13 @@ class FactorInvestingModel():
 
         df_filtered["Excess_return"] = df_filtered["Excess_return"].clip(lower=lower_bound, upper=upper_bound)
 
-        print(f'Mean of excess return: {np.sum(df_filtered["Excess_return"])/len(df_filtered["Excess_return"])}')
 
         if test == False:
             print("time_span:", self.time_span)
-            print("Local min date:", df_filtered[self.date_col].min())
-            print("Local max date:", df_filtered[self.date_col].max())
+        #    print("Local min date:", df_filtered[self.date_col].min())
+        #    print("Local max date:", df_filtered[self.date_col].max())
             print("Number of rows:", len(df_filtered))
-            print("Number of companies:", self.df[self.id_col].nunique())
+        #    print("Number of companies:", self.df[self.id_col].nunique())
 
 
         # Tar med korrekt data när vi bygger matrisen
@@ -226,7 +259,7 @@ class FactorInvestingModel():
             n += 1
 
             if all(isinstance(x, float) for x in X_list):
-                y_e = self._convertToFloat(getattr(row, 'Excess_return'))
+                y_e = np.log(1+self._convertToFloat(getattr(row, 'Excess_return'))) #logaritmerar for now
                 y_r = self._convertToFloat(getattr(row, 'Return_ahead'))
                 y_p = self._convertToFloat(getattr(row, 'PRC'))
                 y_pa = self._convertToFloat(getattr(row, 'PRC_ahead'))
@@ -249,13 +282,27 @@ class FactorInvestingModel():
                     if isinstance(X_list[i], str):
                         failures[p] +=1
 
-
+        
         if test==True:    
+            X = np.asarray(X)
+            X.reshape(1,-1)
+            X = self.scaler.transform(X)
+
+            # Testar RMT - Random Matrix theory
+            #X = self._RMT(X, Test=True)
+
             self.test_X = np.asarray(X, dtype=float)
             self.test_y = np.asarray(y_excess, dtype=float) # Korrekt förutsägelse är excess
             self.test_return = np.asarray(y_return, dtype=float)
             self.test_meta = meta
         else:
+            X = np.asarray(X)
+            X.reshape(1,-1)
+            X = self.scaler.fit_transform(X)
+
+            # Testar RMT - Random Matrix theory
+            #X = self._RMT(X)
+
             self.float_X = np.asarray(X, dtype=float)
             self.float_y = np.asarray(y_excess, dtype=float) # Tränar på excess
             self.float_return = np.asarray(y_return, dtype=float)
@@ -264,12 +311,11 @@ class FactorInvestingModel():
             self.trained_months = num_months
 
             print(f'Usable datapoints: {round((self.float_X.shape[0]/len(df_filtered))*100, 0)}%')
-            for p, val in failures.items():
-                if val/len(df_filtered) > 0.05:
-                    print(f'Failures in {p}: {round(val/len(df_filtered)*100, 0)}%')
+            #for p, val in failures.items():
+            #    if val/len(df_filtered) > 0.05:
+            #        print(f'Failures in {p}: {round(val/len(df_filtered)*100, 0)}%')
             print(f'X shape: {self.float_X.shape}')
             print(f'y shape: {self.float_y.shape}')
-            print(f'Mean of excess y: {np.sum(self.float_y)/len(self.float_y)}')
 
 
                  
@@ -388,11 +434,23 @@ class FactorInvestingModel():
         if not hasattr(self, 'float_X') or not hasattr(self, 'float_y'):
             self.buildFloatMatrice() # Bygger matriser om de inte redan finns
 
+        noise_amplitude_ratio = 10.0
+        noise_variance = noise_amplitude_ratio**2
+
+        # Precision är inversen av varians (1 / sigma^2)
+        alpha_init = 1.0 / noise_variance
+
         # Bayesiansk regression
         model = BayesianRidge(
-            compute_score=True,   # log-likelihood under träning
-            fit_intercept=True
-        )
+            compute_score=True,
+            fit_intercept=True,
+            alpha_init=alpha_init,     # Startvärde för brus-precision (lågt vid högt brus)
+            lambda_init=1.0,           # Startvärde för vikt-precision
+            alpha_1=1e-6,              # Formparameter för Gamma-prior på alpha
+            alpha_2=1e-6,              # Skalparameter för Gamma-prior på alpha
+            lambda_1=1e-6,             # Formparameter för Gamma-prior på lambda
+            lambda_2=1e-6              # Skalparameter för Gamma-prior på lambda
+            )
 
         model.fit(self.float_X, self.float_y)
 
@@ -414,6 +472,7 @@ class FactorInvestingModel():
         X = self.test_X
 
         y_pred_excess = self.model.predict(X)
+        y_pred_excess = [(np.exp(y)-1) for y in y_pred_excess]
 
         return y_pred_excess, y_true_excess
 

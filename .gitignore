@@ -16,4 +16,4 @@ Data/csvFiles/crsp_2.csv
 Tests/anteckningar.txt
 
 Data/kontroll.py 
-/Tests/Ellas_tester/mlflow.db
+Tests/Ellas_tester/mlflow.db
