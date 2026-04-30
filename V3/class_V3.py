@@ -288,9 +288,6 @@ class FactorInvestingModel():
             X.reshape(1,-1)
             X = self.scaler.transform(X)
 
-            # Testar RMT - Random Matrix theory
-            #X = self._RMT(X, Test=True)
-
             self.test_X = np.asarray(X, dtype=float)
             self.test_y = np.asarray(y_excess, dtype=float) # Korrekt förutsägelse är excess
             self.test_return = np.asarray(y_return, dtype=float)
@@ -299,9 +296,6 @@ class FactorInvestingModel():
             X = np.asarray(X)
             X.reshape(1,-1)
             X = self.scaler.fit_transform(X)
-
-            # Testar RMT - Random Matrix theory
-            #X = self._RMT(X)
 
             self.float_X = np.asarray(X, dtype=float)
             self.float_y = np.asarray(y_excess, dtype=float) # Tränar på excess

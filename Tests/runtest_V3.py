@@ -10,9 +10,9 @@ from define_test import runModelTesting
 
 
 #experiment_name = 'Filtered outliers + dt in training - Short Span'
-experiment_name = "RMT + LOG - long span"
+experiment_name = "Korrelation och avkastning - fin"
 
-parameter_list = {"New Groups": Groups.all(),
+parameter_list = {"Groups individual sentiment": Groups.all(),
                   'Z_parametrar': z_parametrar.all(),  
                   "VIX": Groups_Tom_with_VIX.all(),
                   "Groups Tom": Groups_Tom.all()}
