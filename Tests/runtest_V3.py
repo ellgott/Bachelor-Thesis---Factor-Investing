@@ -10,13 +10,12 @@ from define_test import runModelTesting
 
 
 #experiment_name = 'Filtered outliers + dt in training - Short Span'
-experiment_name = "Test Grupp2"
-"""
-parameter_list = {'Z_parametrar': z_parametrar.all(),  
+experiment_name = "Korrelation och avkastning - fin"
+
+parameter_list = {"Groups individual sentiment": Groups.all(),
+                  'Z_parametrar': z_parametrar.all(),  
                   "VIX": Groups_Tom_with_VIX.all(),
                   "Groups Tom": Groups_Tom.all()}
-"""
-parameter_list = {"Test_grupp": Groups.all()}
 
 # Short spans
 train_short = [['2006-01', '2008-01'], ['2008-01', '2010-01'], ['2010-01', '2012-01'], 
@@ -37,22 +36,22 @@ train_long = [['2005-01', '2015-01'], ['2006-01', '2016-01'], ['2007-01', '2017-
 test_long = [['2015-02', '2019-02'], ['2016-02', '2020-02'], ['2017-02', '2021-02'], ['2018-02', '2022-02'], 
              ['2019-02', '2023-12'], ['2020-02', '2024-02'],['2021-02', '2024-02'], ['2022-02', '2026-02'],]
 
-reg_list = [regressionType.Ridge, regressionType.OLS, regressionType.ElasticNet, regressionType.Lasso, regressionType.BayesianRidge]
+reg_list = [regressionType.ElasticNet, regressionType.OLS, regressionType.ElasticNet, regressionType.Lasso, regressionType.BayesianRidge]
 
-dt_list = [1,3,6,9,12]
+dt_list = [1,3,9,12]
 
 
 # Iterera över testförutsättningarna
 
-for test_span, train_span in zip(test_med, train_med): # Long/medium/short span
-    for reg in reg_list:
-        for parameter_name, parameters in parameter_list.items():
-            for dt in dt_list:
-                Model = FactorInvestingModel()
-                Model.chooseParameters(parameters, train_span, dt)
-                Model.buildFloatMatrice()
+for test_span, train_span in zip(test_long, train_long): # Long/medium/short span
+    for parameter_name, parameters in parameter_list.items():
+            for reg in reg_list:
+                for dt in dt_list:
+                    Model = FactorInvestingModel()
+                    Model.chooseParameters(parameters, train_span, dt)
+                    Model.buildFloatMatrice()
 
-                runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name)
+                    runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name)
 
 
 

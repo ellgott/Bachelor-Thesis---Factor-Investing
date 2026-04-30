@@ -90,18 +90,21 @@ class z_parametrar(str, Enum):
     z_VOL12 = 'z_VOL12'
     z_MARKNADSRISK = 'z_MARKNADSRISK'
     z_FORETAGSRISK = 'z_FORETAGSRISK'
-    #z_inflation_yoy = 'z_inflation_yoy'
-    #z_rate_change = 'z_rate_change'
-    #z_term_spread = 'z_term_spread'
-    #z_credit_spread = 'z_credit_spread'
-    #z_ip_growth_yoy = 'z_ip_growth_yoy'
-    #z_unemployment_change = 'z_unemployment_change'
+    z_inflation_yoy = 'z_inflation_yoy'
+    z_rate_change = 'z_rate_change'
+    z_term_spread = 'z_term_spread'
+    z_credit_spread = 'z_credit_spread'
+    z_ip_growth_yoy = 'z_ip_growth_yoy'
+    z_unemployment_change = 'z_unemployment_change'
     #z_VIX = 'z_VIX'
     #z_VVIX = 'z_VVIX'
 
     @classmethod
     def all(cls):
         return list(cls)
+    @classmethod
+    def stabile(cls):
+        return ['z_ROA', 'z_ROE', 'z_OP', 'z_GP', 'z_MARGIN', 'z_SOLIDITY', 'z_EP', 'z_rate_change', 'z_inflation_yoy']
 
 # ------------------------------------------------------------------
 # Grupper av parametrar
