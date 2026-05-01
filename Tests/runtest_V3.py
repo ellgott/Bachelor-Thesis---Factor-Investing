@@ -10,23 +10,13 @@ from V3.class_V3 import FactorInvestingModel
 from define_test import runModelTesting
 
 
-#experiment_name = 'Filtered outliers + dt in training - Short Span'
-<<<<<<< HEAD
 experiment_name = "Test long span"
 
-# parameter_list = {'Z_parametrar': z_parametrar.all(),  
-#                   "VIX": Groups_Tom_with_VIX.all(),
-#                   "Groups Tom": Groups_Tom.all()}
-
-parameter_list = {"Test_grupp": Groups.all()}
-=======
-experiment_name = "Korrelation och avkastning - fin"
 
 parameter_list = {"Groups individual sentiment": Groups.all(),
                   'Z_parametrar': z_parametrar.all(),  
                   "VIX": Groups_Tom_with_VIX.all(),
                   "Groups Tom": Groups_Tom.all()}
->>>>>>> 20536207b09eeb1033ad4043eb9127737c1a8d87
 
 # Short spans
 train_short = [['2006-01', '2008-01'], ['2008-01', '2010-01'], ['2010-01', '2012-01'], 
