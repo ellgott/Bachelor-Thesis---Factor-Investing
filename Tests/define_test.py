@@ -10,7 +10,7 @@ from scipy import stats
 
 def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name, layers=None):
 
-    mlflow.set_tracking_uri("sqlite:///mlflow.db")
+    mlflow.set_tracking_uri("sqlite:///C:/Users/eliza/Desktop/Kandidatarbetet/Tests/mlflow.db")
 
     reg_name = reg.value
 
@@ -70,8 +70,14 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
         mlflow.set_tag('Cut Outliers', True)
         mlflow.set_tag('Inverterad', False)
 
+
         for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
-            mlflow.log_metric(test, result)
+            if isinstance(result, dict):
+                for subkey, subval in result.items():
+                    mlflow.log_metric(f"{test}_{subkey}", subval)
+            else:
+                mlflow.log_metric(test, result)
+
     print(reg_name, dt, parameter_name)
     print("Added in mlflow")
 

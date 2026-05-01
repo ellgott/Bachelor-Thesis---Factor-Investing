@@ -107,7 +107,7 @@ def mergeWithVariables(merged_df):
         volume = np.array([safe_float(v) for v in pad_list(data.get('VOL'), n)])
 
 
-        #Företagsvariabler.   #Bm=seqq/mkvaltq.  Market cap = pris * antal aktier
+        #Företagsvariabler.   #Bm=seqq/market cap.  Market cap = pris * antal aktier
 
         try:
             seqq = np.array([safe_float(v) for v in pad_list(data.get('seqq'), n)])
@@ -219,8 +219,8 @@ def mergeWithVariables(merged_df):
             assets = np.array([safe_float(a) for a in pad_list(data.get('atq'), n)])
             dlc = np.array([safe_float(v) for v in pad_list(data.get('dlcq'), n)])
             dltt = np.array([safe_float(v) for v in pad_list(data.get('dlttq'), n)])
-            SOLIDITY = equity / assets
-            LEVERAGE = (dlc + dltt) / assets
+            SOLIDITY = equity / assets 
+            LEVERAGE = (dlc + dltt) / equity #!
         except Exception:
             SOLIDITY = np.full(n, np.nan)
             LEVERAGE = np.full(n, np.nan)

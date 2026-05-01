@@ -1,5 +1,5 @@
 # Z-standardisera features i merged_df_with_variables och spara som merged_df_with_z_variables.parquet  
-# Lägga till varje feature med dess z-standardiserade version (z = (x - mean) / std.) per månad
+# Lägga till varje feature med dess z-standardiserade version (z = (x - mean) / std.) 
 
 from pathlib import Path
 import numpy as np

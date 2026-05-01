@@ -1,4 +1,5 @@
 import mlflow
+mlflow.set_tracking_uri("sqlite:///C:/Users/eliza/Desktop/Kandidatarbetet/Tests/mlflow.db")
 from pathlib import Path
 import pandas as pd
 import sys
@@ -10,12 +11,12 @@ from define_test import runModelTesting
 
 
 #experiment_name = 'Filtered outliers + dt in training - Short Span'
-experiment_name = "Test Grupp2"
-"""
-parameter_list = {'Z_parametrar': z_parametrar.all(),  
-                  "VIX": Groups_Tom_with_VIX.all(),
-                  "Groups Tom": Groups_Tom.all()}
-"""
+experiment_name = "Test long span"
+
+# parameter_list = {'Z_parametrar': z_parametrar.all(),  
+#                   "VIX": Groups_Tom_with_VIX.all(),
+#                   "Groups Tom": Groups_Tom.all()}
+
 parameter_list = {"Test_grupp": Groups.all()}
 
 # Short spans
@@ -44,7 +45,7 @@ dt_list = [1,3,6,9,12]
 
 # Iterera över testförutsättningarna
 
-for test_span, train_span in zip(test_med, train_med): # Long/medium/short span
+for test_span, train_span in zip(test_long, train_long): # Long/medium/short span
     for reg in reg_list:
         for parameter_name, parameters in parameter_list.items():
             for dt in dt_list:
