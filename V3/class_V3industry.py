@@ -17,7 +17,7 @@ from enum import Enum
 
 import warnings
 
-from V1.Parametrar_enum import Groups
+from V1.Parametrar_enum import Groups, Groups_Tom
 
 warnings.filterwarnings("ignore")
 
@@ -170,7 +170,7 @@ class FactorInvestingModel:
     # --------------------------------------------------------------------------
 
     def _has_groups(self, parameters):
-        return any(isinstance(p, Groups) for p in parameters)
+        return any(isinstance(p, (Groups, Groups_Tom)) for p in parameters)
 
     def _parameter_name(self, p):
         if isinstance(p, str):
@@ -184,7 +184,7 @@ class FactorInvestingModel:
             return
 
         for p in parameters:
-            if isinstance(p, Groups):
+            if isinstance(p, (Groups, Groups_Tom)):
                 self.df[p.name] = p.compute(self.df)
 
     def buildFloatMatrice(self, test=False):
