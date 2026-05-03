@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 from scipy import stats
 
 
-def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name, layers=None):
+def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name, industry,layers=None):
 
     mlflow.set_tracking_uri("sqlite:///mlflow.db")
 
@@ -62,7 +62,8 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
                   'Variabelgrupp': parameter_name,
                   'Antal datapunkter': Model.data_points,
                   'Hidden layers': layers,
-                  'Training span': span
+                  'Training span': span,
+                  "Industry": industry
     }
 
     mlflow.set_experiment(experiment_name) # Skapar ett experiment med rubrik
