@@ -10,11 +10,11 @@ from define_test import runModelTesting
 
 
 #experiment_name = 'Filtered outliers + dt in training - Short Span'
-experiment_name = "Korrelation och avkastning - fin"
+experiment_name = "Prov"
 
-parameter_list = {"Groups individual sentiment": Groups.all(),
+parameter_list = {"VIX": Groups_Tom_with_VIX.all(),
+                  "Groups individual sentiment": Groups.all(),
                   'Z_parametrar': z_parametrar.all(),  
-                  "VIX": Groups_Tom_with_VIX.all(),
                   "Groups Tom": Groups_Tom.all()}
 
 # Short spans
@@ -45,12 +45,12 @@ dt_list = [1,3,9,12]
 
 for test_span, train_span in zip(test_long, train_long): # Long/medium/short span
     for parameter_name, parameters in parameter_list.items():
-            for reg in reg_list:
-                for dt in dt_list:
-                    Model = FactorInvestingModel()
-                    Model.chooseParameters(parameters, train_span, dt)
-                    Model.buildFloatMatrice()
+            for dt in dt_list:
+                Model = FactorInvestingModel()
+                Model.chooseParameters(parameters, train_span, dt)
+                Model.buildFloatMatrice()
 
+                for reg in reg_list:
                     runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name)
 
 
