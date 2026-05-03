@@ -40,6 +40,8 @@ reg_list = [regressionType.ElasticNet, regressionType.OLS, regressionType.Elasti
 
 dt_list = [1,3,9,12]
 
+industry = "All" # Skriv vilken industry - om alla sektorer, skriv "All"
+
 
 # Iterera över testförutsättningarna
 
@@ -47,11 +49,14 @@ for test_span, train_span in zip(test_long, train_long): # Long/medium/short spa
     for parameter_name, parameters in parameter_list.items():
             for dt in dt_list:
                 Model = FactorInvestingModel()
+                if industry != "All":
+                     Model.setIndustry(industry)
+
                 Model.chooseParameters(parameters, train_span, dt)
                 Model.buildFloatMatrice()
 
                 for reg in reg_list:
-                    runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name)
+                    runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name, industry)
 
 
 
