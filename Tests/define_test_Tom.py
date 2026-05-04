@@ -29,10 +29,17 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
 
     all_results = run_all_validation(true_price, predicted_price, true_return, predicted_return, meta_vals, dt, k=None, top_n=10, bottom_n=10, y_portfolio_return=actual_return)
 
+    # Primary strategy: long-short top/bottom 10%.
+    # Long-only top 10% is also computed and logged with LongOnly_ prefix.
     portfolio_metrics = all_results['portfolio_metrics']['primary_long_short_10pct']
+    long_only_metrics = all_results['portfolio_metrics'].get('complementary_long_only_10pct', {})
     ic_metrics = all_results['ic_metrics']
     reg_metrics = all_results['regression_metrics']
-    test_results = portfolio_metrics | ic_metrics | reg_metrics
+
+    # Keep the old unprefixed names for the long-short strategy so existing
+    # analysis/plots do not break. Add long-only metrics separately.
+    long_only_prefixed = {f'LongOnly_{key}': value for key, value in long_only_metrics.items()}
+    test_results = portfolio_metrics | long_only_prefixed | ic_metrics | reg_metrics
 
     # Radkorrelation sparas som diagnostik, men signifikansmåttet baseras
     # på månadsvisa IC-värden. Det är mer rimligt för paneldata eftersom alla
@@ -93,7 +100,12 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
         mlflow.set_tags({'Regression': reg_name, 'dt': dt, 'Test start': test_span[0], 'LOG': True})
 
         for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
-            mlflow.log_metric(test, result)
+            try:
+                val = float(result)
+                if np.isfinite(val):
+                    mlflow.log_metric(test, val)
+            except (TypeError, ValueError):
+                pass
 
     # Spara också varje körning till CSV så att rapporttabeller kan återskapas
     # utan att man måste exportera från MLflow.
