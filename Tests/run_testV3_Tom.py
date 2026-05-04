@@ -4,9 +4,9 @@ import pandas as pd
 import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from V1.Parametrar_enum import *
-from Tests.ValidationV1_sc import *
-from V3.class_V3 import FactorInvestingModel
-from define_test import runModelTesting
+from Tests.ValidationV1_sc_Tom import *
+from V3.class_V3_Tom import FactorInvestingModel
+from Tests.define_test_Tom import runModelTesting
 
 
 #experiment_name = 'Filtered outliers + dt in training - Short Span'
