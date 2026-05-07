@@ -12,16 +12,15 @@ from define_test import runModelTesting
 #experiment_name = 'Filtered outliers + dt in training - Short Span'
 experiment_name = "Prov"
 
-parameter_list = {"VIX": Groups_Tom_with_VIX.all(),
-                  "Groups individual sentiment": Groups.all(),
-                  'Z_parametrar': z_parametrar.all(),  
-                  "Groups Tom": Groups_Tom.all()}
+parameter_list = {"IG (Interaktionsgrupp)": Groups_Tom_with_VIX.all(),
+                  'ZG (Z-parametrar)': z_parametrar.all(),  
+                  "FGU (Faktorgruppsuppsättning)": Groups_Tom.all()}
 
 # Short spans
-train_short = [['2006-01', '2008-01'], ['2008-01', '2010-01'], ['2010-01', '2012-01'], 
+train_short = [['2008-01', '2010-01'], ['2010-01', '2012-01'], 
                ['2012-01', '2014-01'], ['2014-01', '2016-01'], ['2016-01', '2018-01'], 
                ['2018-01', '2020-01'],['2020-01', '2022-01'], ['2022-01', '2023-01']]
-test_short = [['2008-02', '2009-02'], ['2010-02', '2011-02'], ['2012-02', '2013-02'], 
+test_short = [['2010-02', '2011-02'], ['2012-02', '2013-02'], 
               ['2014-02', '2015-02'], ['2016-02', '2017-02'], ['2018-02', '2019-02'],
                ['2020-02', '2021-02'], ['2022-02', '2023-02'], ['2023-02', '2024-02']]
 # Medium spans
@@ -36,17 +35,16 @@ train_long = [['2005-01', '2015-01'], ['2006-01', '2016-01'], ['2007-01', '2017-
 test_long = [['2015-02', '2019-02'], ['2016-02', '2020-02'], ['2017-02', '2021-02'], ['2018-02', '2022-02'], 
              ['2019-02', '2023-12'], ['2020-02', '2024-02'],['2021-02', '2024-02'], ['2022-02', '2026-02'],]
 
-reg_list = [regressionType.ElasticNet, regressionType.OLS, regressionType.ElasticNet, regressionType.Lasso, regressionType.BayesianRidge]
+reg_list = [regressionType.ElasticNet, regressionType.OLS, regressionType.Ridge, regressionType.Lasso]
 
-dt_list = [1,3,9,12]
+dt_list = [1,3,6,9,12]
 
 industry = "All" # Skriv vilken industry - om alla sektorer, skriv "All"
 
-
 # Iterera över testförutsättningarna
-
-for test_span, train_span in zip(test_long, train_long): # Long/medium/short span
-    for parameter_name, parameters in parameter_list.items():
+for test_window, train_window in [[test_short, train_short], [test_med, train_med], [test_long, train_long]]:
+    for test_span, train_span in zip(test_window, train_window): # Long/medium/short span
+        for parameter_name, parameters in parameter_list.items():
             for dt in dt_list:
                 Model = FactorInvestingModel()
                 if industry != "All":
@@ -56,7 +54,10 @@ for test_span, train_span in zip(test_long, train_long): # Long/medium/short spa
                 Model.buildFloatMatrice()
 
                 for reg in reg_list:
-                    runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name, industry)
+                    try:
+                        runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name, industry)
+                    except ValueError:
+                         continue
 
 
 
