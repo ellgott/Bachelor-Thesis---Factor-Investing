@@ -36,7 +36,7 @@ train_long = [['2005-01', '2015-01'], ['2006-01', '2016-01'], ['2007-01', '2017-
 test_long = [['2015-02', '2019-02'], ['2016-02', '2020-02'], ['2017-02', '2021-02'], ['2018-02', '2022-02'], 
              ['2019-02', '2023-12'], ['2020-02', '2024-02'],['2021-02', '2024-02'], ['2022-02', '2026-02'],]
 
-reg_list = [regressionType.ElasticNet, regressionType.OLS, regressionType.ElasticNet, regressionType.Lasso, regressionType.BayesianRidge]
+reg_list = [regressionType.ElasticNet, regressionType.OLS, regressionType.Ridge, regressionType.Lasso, regressionType.BayesianRidge]
 
 dt_list = [1,3,9,12]
 
@@ -45,7 +45,11 @@ industry = "All" # Skriv vilken industry - om alla sektorer, skriv "All"
 
 # Iterera över testförutsättningarna
 
-for test_span, train_span in zip(test_long, train_long): # Long/medium/short span
+for test_span, train_span in (
+    list(zip(test_short, train_short)) +
+    list(zip(test_med, train_med)) +
+    list(zip(test_long, train_long))
+): # Long/medium/short span
     for parameter_name, parameters in parameter_list.items():
             for dt in dt_list:
                 Model = FactorInvestingModel()
