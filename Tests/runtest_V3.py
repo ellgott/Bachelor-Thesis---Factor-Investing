@@ -45,11 +45,7 @@ industry = "All" # Skriv vilken industry - om alla sektorer, skriv "All"
 
 # Iterera över testförutsättningarna
 
-for test_span, train_span in (
-    list(zip(test_long, train_long)) +
-    list(zip(test_med, train_med)) +
-    list(zip(test_short, train_short))
-): # Long/medium/short span
+for test_span, train_span in zip(test_long, train_long): # Long/medium/short span
     for parameter_name, parameters in parameter_list.items():
             for dt in dt_list:
                 Model = FactorInvestingModel()
