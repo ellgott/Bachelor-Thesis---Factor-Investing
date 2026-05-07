@@ -32,6 +32,10 @@ class FactorInvestingModel():
                                        self.df["VVIX"] / self.df["VIX"],
                                        np.nan)
 
+        # VVIX_VIX
+        self.df['z_VVIX_VIX'] = np.where((self.df["z_VIX"].notna()) & (self.df["z_VIX"] !=0),
+                                       self.df["z_VVIX"] / self.df["z_VIX"],
+                                       np.nan)
 
         # Viktig data
         self.id_col = "PERMNO"
@@ -148,7 +152,7 @@ class FactorInvestingModel():
             if group_name not in self.df.columns:
                 self.df[group_name] = p.compute(self.df)
 
-            for s in Sentiment_factors.all():
+            for s in Sentiment_factors.all(): # TODO
                 sentiment_name = s.value
                 interaction_name = f"{group_name}_x_{sentiment_name}"
                 self.df[interaction_name] = self.df[group_name] * self.df[sentiment_name]
