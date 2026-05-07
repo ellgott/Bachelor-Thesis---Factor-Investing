@@ -340,9 +340,9 @@ class Sentiment_factors(str, Enum):
     z_credit_spread = 'z_credit_spread'
     z_ip_growth_yoy = 'z_ip_growth_yoy'
     z_unemployment_change = 'z_unemployment_change'
-    VIX = 'VIX'
-    VVIX = 'VVIX'
-    VVIX_VIX = 'VVIX_VIX'
+    z_VIX = 'z_VIX'
+    z_VVIX = 'z_VVIX'
+    z_VVIX_VIX = 'z_VVIX_VIX'
 
     @classmethod
     def all(cls):
