@@ -10,12 +10,12 @@ from V3.class_V3 import FactorInvestingModel
 from define_test import runModelTesting
 
 
-experiment_name = "Test long span"
+#experiment_name = 'Filtered outliers + dt in training - Short Span'
+experiment_name = "Korrelation och avkastning - fin"
 
-
-parameter_list = {"Groups individual sentiment": Groups.all(),
+parameter_list = {"VIX": Groups_Tom_with_VIX.all(),
+                  "Groups individual sentiment": Groups.all(),
                   'Z_parametrar': z_parametrar.all(),  
-                  "VIX": Groups_Tom_with_VIX.all(),
                   "Groups Tom": Groups_Tom.all()}
 
 # Short spans
@@ -41,6 +41,8 @@ reg_list = [regressionType.ElasticNet, regressionType.OLS, regressionType.Elasti
 
 dt_list = [1,3,9,12]
 
+industry = "All" # Skriv vilken industry - om alla sektorer, skriv "All"
+
 
 # Iterera över testförutsättningarna
 
@@ -59,9 +61,9 @@ for test_span, train_span in zip(test_long, train_long): # Long/medium/short spa
                     Model = FactorInvestingModel()
                     Model.chooseParameters(parameters, train_span, dt)
                     Model.buildFloatMatrice()
->>>>>>> 20536207b09eeb1033ad4043eb9127737c1a8d87
 
-                    runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name)
+                for reg in reg_list:
+                    runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test_span, experiment_name, industry)
 
 
 

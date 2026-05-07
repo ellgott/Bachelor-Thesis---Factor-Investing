@@ -220,7 +220,7 @@ def mergeWithVariables(merged_df):
             dlc = np.array([safe_float(v) for v in pad_list(data.get('dlcq'), n)])
             dltt = np.array([safe_float(v) for v in pad_list(data.get('dlttq'), n)])
             SOLIDITY = equity / assets 
-            LEVERAGE = (dlc + dltt) / equity #! Fel i den tidigare versionen, delade med assets istället
+            LEVERAGE = (dlc + dltt) / equity #! Fel i den tidigare versionen, delade med equity istället
         except Exception:
             SOLIDITY = np.full(n, np.nan)
             LEVERAGE = np.full(n, np.nan)

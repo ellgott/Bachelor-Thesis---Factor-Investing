@@ -60,6 +60,8 @@ class FactorInvestingModel():
 
         self.companies = self.df[self.id_col].unique().tolist() # Lista med alla unika företag i datan
 
+        self.sic2_filter = False
+
     def chooseParameters(self, parameters, time_span, dt):
 
         self.original_parameters = parameters
@@ -190,6 +192,7 @@ class FactorInvestingModel():
 
         """Bygger matriser med alla valda parametrar i det valda tidsspannet"""
 
+
         if test==False:
             (start_year, start_month), (end_year, end_month) = self.time_span
             self.scaler = StandardScaler()
@@ -203,6 +206,9 @@ class FactorInvestingModel():
         
 
         df_filtered = self.df[(self.df[self.date_col] >= start_date) &(self.df[self.date_col] <= end_date)] # Ny df med rätt datum
+
+        if self.sic2_filter:
+            df_filtered = df_filtered[df_filtered['SIC2'].isin(self.sic2_filter)]
 
         # Testar att lägga till medelutveckling av alla företag
         df_filtered['PRC_ahead'] = df_filtered.groupby(self.id_col)['PRC'].shift(-self.dt) # Denna rad intressant
@@ -449,6 +455,37 @@ class FactorInvestingModel():
         model.fit(self.float_X, self.float_y)
 
         self.model = model
+
+    def setIndustry(self, industry):
+
+        if industry == "Energy":
+            self.sic2_filter = [13,29]
+
+        # Materials / Mining
+        if industry == "Materials":
+            self.sic2_filter = [10,12, 14]
+
+        if industry == "Consumer":
+            self.sic2_filter = list(np.arange(20,24)) + list(np.arange(50,60)) + list(np.arange(70,73)) + [27]
+
+        if industry == "Pharma_Healthcare":
+            self.sic2_filter = [28,38, 80]
+
+        if industry == "Tech":
+            self.sic2_filter = [35, 36, 37, 73]
+
+        if industry == "Industrials":
+            self.sic2_filter = list(np.arange(24,40)) + list(np.arange(40,48))
+
+        if industry == "Utilities":
+            self.sic2_filter = [49]
+
+        if industry == "Financials":
+            self.sic2_filter = list(np.arange(60,70))
+
+        if self.sic2_filter == False:
+            print("Invalid sector. Try 'Energy', 'Utilities', 'Tech', 'Financials', 'Industrials', 'Pharma_Healthcare', 'Consumer', 'Materials'.")
+
 
 
 
