@@ -74,7 +74,6 @@ def runModelTesting(Model, parameter_name, parameters, reg, train_span, dt, test
             mlflow.log_param(key, param)
 
         mlflow.set_tag(reg_name, dt, test_span[0])# Lägger till egna tags om man vill
-        mlflow.set_tag('LOG', True)
 
         for test, result in test_results.items(): # Lägger till alla testresultat i experimentet
             mlflow.log_metric(test, result)
