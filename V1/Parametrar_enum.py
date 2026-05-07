@@ -109,6 +109,103 @@ class z_parametrar(str, Enum):
 # ------------------------------------------------------------------
 # Grupper av parametrar
 # ------------------------------------------------------------------
+
+# ------------------------------------------------------------------
+# Grupper av parametrar
+# ------------------------------------------------------------------
+class Groups(Enum):
+    RET_MONTHLY = ("RET_MONTHLY", lambda df: df.groupby("date")["ret_monthly"].transform(lambda x: (x - x.mean())))
+
+    LOG_MCAP = ("z_LOG_MCAP", 
+                lambda df: df["z_LOG_MCAP"],
+                ["credit_spread", "VIX", "term_spread"])
+
+    REV1 = ("z_REV1",
+            lambda df: df["z_REV1"],
+            ["VIX", "VVIX"])
+
+    TURNOVER = ("z_TURNOVER", 
+                lambda df: df["z_TURNOVER"],
+                ["VIX", "VVIX"])
+
+    VALUE_VIX = (
+        ["z_BM", "z_EP", "z_CFP"],
+        lambda df: ((df["z_BM"] + df["z_EP"] + df["z_CFP"]) / 3),
+        ["term_spread", "credit_spread", "rate_change", "VIX"])
+
+    MOMENTUM_VIX = (
+        ["z_MOM12_1", "z_MOM6_1"],
+        lambda df: ((df["z_MOM12_1"] + df["z_MOM6_1"]) / 2),
+        ["VIX", "VVIX", "VVIX_VIX", "rate_change"]
+    )
+
+    QUALITY = (
+        ["z_ROA", "z_ROE", "z_OP", "z_GP", "z_MARGIN"],
+        lambda df: (df["z_ROA"] + df["z_ROE"] + df["z_OP"]
+                    + df["z_GP"] + df["z_MARGIN"]) / 5,
+        ["credit_spread", "VIX", "unemployment_change"])
+
+    GROWTH = (
+        ["z_ASSET_GROWTH", "z_SALES_GROWTH_YOY", "z_GROWTH", "z_CAPALLOC"],
+        lambda df: (df["z_ASSET_GROWTH"] + df["z_SALES_GROWTH_YOY"]
+                    + df["z_GROWTH"] - df["z_CAPALLOC"]) / 4,
+        ["rate_change", "term_spread", "inflation_yoy"])
+
+    RISK = (
+        ["z_LEVERAGE", "z_SOLIDITY", "z_VOL12", "z_MARKNADSRISK", "z_FORETAGSRISK"],
+        lambda df: ((-df["z_LEVERAGE"] + df["z_SOLIDITY"]
+                    - df["z_VOL12"] - df["z_MARKNADSRISK"]
+                    - df["z_FORETAGSRISK"]) / 5),
+        ["VIX", "credit_spread", "VVIX", "VVIX_VIX"])
+
+    def __init__(self, cols, func, macro_interactions=None):
+        self.cols = cols if isinstance(cols, list) else [cols]
+        self.func = func
+        self.macro_interactions = macro_interactions or []
+    
+    def compute(self, df):
+        if self.func is None:
+            return df[self.cols[0]]
+        return self.func(df)
+    
+    @property
+    def is_group(self):
+        return self.func is not None
+    
+    @property
+    def has_interactions(self):
+        return len(self.macro_interactions) > 0
+    
+    def interaction_names(self):
+        return [f"{self.name}_x_{macro}" for macro in self.macro_interactions]
+
+    @classmethod 
+    def all(cls):
+        return list(cls)
+    
+    @classmethod
+    def raw(cls):
+        return [x for x in cls if not x.is_group]
+    
+    @classmethod
+    def grouped(cls):
+        return [x for x in cls if x.is_group]
+    
+    @classmethod
+    def all_names(cls):
+        return [g.name for g in cls]
+    
+    @classmethod
+    def all_features(cls, include_base=True):
+        features = []
+
+        for g in cls:
+            if include_base:
+                features.append(g.name)
+
+            features.extend(g.interaction_names())
+        return features
+        
 class Groups_Tom(Enum):
     """
     Åtta faktorgrupper utan makro-/sentimentinteraktioner.
