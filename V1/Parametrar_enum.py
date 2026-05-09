@@ -106,9 +106,6 @@ class z_parametrar(str, Enum):
     def stabile(cls):
         return ['z_ROA', 'z_ROE', 'z_OP', 'z_GP', 'z_MARGIN', 'z_SOLIDITY', 'z_EP', 'z_rate_change', 'z_inflation_yoy']
 
-# ------------------------------------------------------------------
-# Grupper av parametrar
-# ------------------------------------------------------------------
 
 # ------------------------------------------------------------------
 # Grupper av parametrar
