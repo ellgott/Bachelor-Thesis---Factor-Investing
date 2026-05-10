@@ -10,7 +10,7 @@ from define_test import runModelTesting
 
 
 #experiment_name = 'Filtered outliers + dt in training - Short Span'
-experiment_name = "Prov"
+experiment_name = "Prov2"
 
 parameter_list = {"IG (Interaktionsgrupp)": Groups_Tom_with_VIX.all(),
                   'ZG (Z-parametrar)': z_parametrar.all(),  
