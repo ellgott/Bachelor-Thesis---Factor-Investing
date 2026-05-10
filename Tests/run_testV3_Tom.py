@@ -5,12 +5,12 @@ import sys
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from V1.Parametrar_enum import *
 from Tests.ValidationV1_sc import *
-from V3.class_V3 import FactorInvestingModel
+from V3.class_V3_Tom import FactorInvestingModel
 from define_test import runModelTesting
 
 
 #experiment_name = 'Filtered outliers + dt in training - Short Span'
-experiment_name = "Prov3"
+experiment_name = "Prov4"
 
 parameter_list = {"IG (Interaktionsgrupp)": Groups_Tom_with_VIX.all(),
                   'ZG (Z-parametrar)': z_parametrar.all(),  
