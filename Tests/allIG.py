@@ -32,6 +32,16 @@ df["date"] = pd.to_datetime(df["date"].astype(str).str.strip(),
 df = df.dropna(subset=["date", "PERMNO"]).sort_values(["PERMNO", "date"])
 df["ret_next"] = df.groupby("PERMNO")["ret_monthly"].shift(-1)
 
+# Bygg VVIX/VIX-ratio och dess z-version (samma logik som class_V3.py)
+df["VVIX_VIX"] = np.where(
+    (df["VIX"].notna()) & (df["VIX"] != 0),
+    df["VVIX"] / df["VIX"],
+    np.nan
+)
+df["z_VVIX_VIX"] = df.groupby("date")["VVIX_VIX"].transform(
+    lambda x: (x - x.mean()) / x.std() if x.std() > 0 else np.nan
+)
+
 for g in Groups_Tom.all():
     df[g.name] = g.compute(df)
 
