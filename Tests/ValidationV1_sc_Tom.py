@@ -3,7 +3,7 @@ import pandas as pd
 from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
 from scipy.stats import spearmanr
 
-def build_eval_df(y_true_price, y_pred_price, y_true_return, y_pred_return, meta_val, y_portfolio_return=None):
+def build_eval_df(y_true_price, y_pred_price, y_true_return, y_pred_return, meta_val):
 
     if isinstance(meta_val, list):
         meta_val = pd.DataFrame(meta_val)
@@ -15,14 +15,8 @@ def build_eval_df(y_true_price, y_pred_price, y_true_return, y_pred_return, meta
     eval_df["y_true_price"] = np.asarray(y_true_price, dtype=float)
     eval_df["y_pred_price"] = np.asarray(y_pred_price, dtype=float)
 
-    # ret_true/ret_pred används för regression och IC.
-    # portfolio_ret_true används för faktisk portföljavkastning.
-    eval_df["ret_true"] = np.asarray(y_true_return, dtype=float)
-    eval_df["ret_pred"] = np.asarray(y_pred_return, dtype=float)
-    if y_portfolio_return is None:
-        eval_df["portfolio_ret_true"] = eval_df["ret_true"]
-    else:
-        eval_df["portfolio_ret_true"] = np.asarray(y_portfolio_return, dtype=float)
+    eval_df["ret_true"] = y_true_return
+    eval_df["ret_pred"] = y_pred_return
 
     eval_df["date_t"] = pd.to_datetime(eval_df["date_t"])
 
@@ -180,7 +174,7 @@ def build_portfolio_returns(
 
     df = eval_df.copy()
 
-    required_cols = ["date_t", "ret_pred", "ret_true", "portfolio_ret_true"]
+    required_cols = ["date_t", "ret_pred", "ret_true"]
     for col in required_cols:
         if col not in df.columns:
             raise ValueError(f"eval_df must contain '{col}'.")
@@ -195,7 +189,7 @@ def build_portfolio_returns(
 
     for ym in rebalance_months:
         group = df[df["year_month"] == ym].copy()
-        group = group.dropna(subset=["ret_pred", "portfolio_ret_true"])
+        group = group.dropna(subset=["ret_pred", "ret_true"])
 
         n_universe = len(group)
 
@@ -210,8 +204,8 @@ def build_portfolio_returns(
         long_10pct = group.head(n_quantile)
         short_10pct = group.tail(n_quantile)
 
-        long_10pct_ret = long_10pct["portfolio_ret_true"].mean()
-        short_10pct_ret = short_10pct["portfolio_ret_true"].mean()
+        long_10pct_ret = long_10pct["ret_true"].mean()
+        short_10pct_ret = short_10pct["ret_true"].mean()
         long_short_10pct_ret = long_10pct_ret - short_10pct_ret
 
         # Robusthetsportfölj: endast för stora universum
@@ -219,8 +213,8 @@ def build_portfolio_returns(
             long_top10 = group.head(robust_n)
             short_bottom10 = group.tail(robust_n)
 
-            long_top10_ret = long_top10["portfolio_ret_true"].mean()
-            short_bottom10_ret = short_bottom10["portfolio_ret_true"].mean()
+            long_top10_ret = long_top10["ret_true"].mean()
+            short_bottom10_ret = short_bottom10["ret_true"].mean()
             long_short_top10_ret = long_top10_ret - short_bottom10_ret
 
             n_long_top10 = len(long_top10)
@@ -616,8 +610,7 @@ def validate_model(
     model_name="Model",
     k=None,
     top_n=10,
-    bottom_n=10,
-    y_portfolio_return=None
+    bottom_n=10
 ):
     """
     Kör full validering för en tränad modell.
@@ -641,8 +634,7 @@ def validate_model(
         y_pred_price=y_pred_price,
         y_true_return=y_val_return,
         y_pred_return=y_pred_return,
-        meta_val=meta_val,
-        y_portfolio_return=y_portfolio_return
+        meta_val=meta_val
     )
 
     reg_metrics = compute_regression_metrics(
@@ -697,8 +689,7 @@ def run_all_validation(
     k=None,
     top_n=10,
     bottom_n=10,
-    model_name="Model",
-    y_portfolio_return=None
+    model_name="Model"
 ):
     """
     Kör hela valideringspipen när true/pred redan finns framräknade.
@@ -722,8 +713,7 @@ def run_all_validation(
         y_pred_price=y_pred_price,
         y_true_return=y_true_return,
         y_pred_return=y_pred_return,
-        meta_val=meta_val,
-        y_portfolio_return=y_portfolio_return
+        meta_val=meta_val
     )
 
     reg_metrics = compute_regression_metrics(
