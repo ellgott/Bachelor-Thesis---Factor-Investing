@@ -6,7 +6,6 @@ import arviz as az
 from sklearn.linear_model import RidgeCV, Ridge, LinearRegression, LassoCV, ElasticNetCV, ElasticNet, BayesianRidge
 from sklearn.neural_network import MLPRegressor
 from sklearn.preprocessing import StandardScaler
-from sklearn.model_selection import TimeSeriesSplit
 from enum import Enum
 
 
@@ -26,29 +25,17 @@ class FactorInvestingModel():
         file = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb.parquet"
 
         self.df = pd.read_parquet(file).copy() # Kopierar df för att inte ändra originalet
-
-        # Kontroll av dubbletter innan de tas bort. Detta gör datahanteringen
-        # mer reproducerbar än att tyst behålla första raden.
-        dup_mask = self.df.duplicated(subset=['date', 'PERMNO'], keep=False)
-        self.duplicate_row_count = int(dup_mask.sum())
-        if self.duplicate_row_count > 0:
-            print(f"WARNING: {self.duplicate_row_count} duplicate date/PERMNO rows found. Keeping first occurrence.")
-            try:
-                results_dir = Path(__file__).resolve().parent.parent / "Results"
-                results_dir.mkdir(parents=True, exist_ok=True)
-                preview_cols = [c for c in ['date', 'PERMNO', 'TICKER', 'CUSIP', 'NCUSIP'] if c in self.df.columns]
-                self.df.loc[dup_mask, preview_cols].head(200).to_csv(
-                    results_dir / "duplicate_rows_preview.csv", index=False
-                )
-            except Exception as e:
-                print(f"Could not save duplicate preview: {e}")
-        self.df.drop_duplicates(subset=['date', 'PERMNO'], keep='first', inplace=True)
+        self.df.drop_duplicates(subset=['date', 'PERMNO'], keep='first', inplace=True) # Testar att rensa bort alla felaktiga rader - kanske är keep first naivt
 
         # VVIX_VIX
         self.df['VVIX_VIX'] = np.where((self.df["VIX"].notna()) & (self.df["VIX"] !=0),
                                        self.df["VVIX"] / self.df["VIX"],
                                        np.nan)
 
+        # VVIX_VIX
+        self.df['z_VVIX_VIX'] = np.where((self.df["z_VIX"].notna()) & (self.df["z_VIX"] !=0),
+                                       self.df["z_VVIX"] / self.df["z_VIX"],
+                                       np.nan)
 
         # Viktig data
         self.id_col = "PERMNO"
@@ -165,91 +152,11 @@ class FactorInvestingModel():
             if group_name not in self.df.columns:
                 self.df[group_name] = p.compute(self.df)
 
-            for s in Sentiment_factors.all():
+            for s in Sentiment_factors.all(): # TODO
                 sentiment_name = s.value
                 interaction_name = f"{group_name}_x_{sentiment_name}"
                 self.df[interaction_name] = self.df[group_name] * self.df[sentiment_name]
 
-
-    # --------------------------------------------------------------------------
-    # Månadsbaserad TimeSeriesSplit för paneldata
-    # --------------------------------------------------------------------------
-    def _month_time_series_cv(self, dates, n_splits=5):
-        """Skapar CV-splittar där hela månader ligger i train eller validation.
-
-        Detta undviker att samma kalendermånad delas mellan tränings- och
-        valideringsfoldar, vilket kan hända med vanlig KFold/TimeSeriesSplit på
-        panelrader.
-        """
-        dates = pd.to_datetime(pd.Series(dates)).reset_index(drop=True)
-        months = np.array(sorted(dates.dropna().dt.to_period('M').unique()))
-
-        if len(months) <= 2:
-            return TimeSeriesSplit(n_splits=2)
-
-        n_splits = min(n_splits, len(months) - 1)
-        month_cv = TimeSeriesSplit(n_splits=n_splits)
-        splits = []
-
-        row_months = dates.dt.to_period('M')
-        for train_month_idx, val_month_idx in month_cv.split(months):
-            train_months = set(months[train_month_idx])
-            val_months = set(months[val_month_idx])
-            train_idx = np.flatnonzero(row_months.isin(train_months).values)
-            val_idx = np.flatnonzero(row_months.isin(val_months).values)
-            if len(train_idx) > 0 and len(val_idx) > 0:
-                splits.append((train_idx, val_idx))
-
-        return splits if splits else TimeSeriesSplit(n_splits=n_splits)
-
-    def _cv_from_train_dates(self):
-        if hasattr(self, 'float_dates') and len(self.float_dates) > 0:
-            return self._month_time_series_cv(self.float_dates, n_splits=5)
-        return TimeSeriesSplit(n_splits=5)
-
-    # --------------------------------------------------------------------------
-    # Tidsstandardisering av råa sentimentserier
-    # --------------------------------------------------------------------------
-    def _standardize_sentiment_window(self, df_filtered, test=False):
-        """Standardiserar VIX/VVIX/VVIX_VIX med träningsperiodens statistik.
-
-        De här serierna är gemensamma för alla aktier i samma månad och ska
-        därför inte z-standardiseras tvärsnittligt. Vi beräknar medelvärde och
-        standardavvikelse på träningsfönstret och återanvänder samma statistik
-        på testfönstret för att undvika look-ahead bias.
-        """
-        raw_sentiment_cols = [c for c in ["VIX", "VVIX", "VVIX_VIX"] if c in df_filtered.columns]
-        if not raw_sentiment_cols:
-            return df_filtered
-
-        if not test:
-            self.sentiment_standardization_stats = {}
-            monthly_values = df_filtered.groupby(self.date_col)[raw_sentiment_cols].first()
-            for col in raw_sentiment_cols:
-                mean = float(monthly_values[col].mean())
-                std = float(monthly_values[col].std())
-                if not np.isfinite(std) or std < 1e-12:
-                    std = 1.0
-                self.sentiment_standardization_stats[col] = (mean, std)
-        else:
-            if not hasattr(self, 'sentiment_standardization_stats'):
-                raise RuntimeError("Sentiment standardization stats missing. Build training matrix before test matrix.")
-
-        for col in raw_sentiment_cols:
-            mean, std = self.sentiment_standardization_stats.get(col, (0.0, 1.0))
-            df_filtered[col] = (df_filtered[col] - mean) / std
-
-        # Interaktioner med VIX/VVIX/VVIX_VIX skapades tidigare på rå skala.
-        # De räknas därför om här efter tidsstandardisering.
-        for par in getattr(self, 'parameters', []):
-            for sentiment_col in raw_sentiment_cols:
-                suffix = f"_x_{sentiment_col}"
-                if isinstance(par, str) and par.endswith(suffix):
-                    base_name = par[:-len(suffix)]
-                    if base_name in df_filtered.columns:
-                        df_filtered[par] = df_filtered[base_name] * df_filtered[sentiment_col]
-
-        return df_filtered
 
     def _RMT(self,X, Test=False):
 
@@ -302,14 +209,10 @@ class FactorInvestingModel():
         num_months = (end_date.to_period('M') - start_date.to_period('M')).n
         
 
-        df_filtered = self.df[(self.df[self.date_col] >= start_date) &(self.df[self.date_col] <= end_date)].copy() # Ny df med rätt datum
+        df_filtered = self.df[(self.df[self.date_col] >= start_date) &(self.df[self.date_col] <= end_date)] # Ny df med rätt datum
 
         if self.sic2_filter:
-            df_filtered = df_filtered[df_filtered['SIC2'].isin(self.sic2_filter)].copy()
-
-        # Tidsstandardisera råa sentimentserier med träningsperiodens statistik.
-        # Detta gör VIX/VVIX/VVIX_VIX konsekventa med rapportens metodbeskrivning.
-        df_filtered = self._standardize_sentiment_window(df_filtered, test=test)
+            df_filtered = df_filtered[df_filtered['SIC2'].isin(self.sic2_filter)]
 
         # Testar att lägga till medelutveckling av alla företag
         df_filtered['PRC_ahead'] = df_filtered.groupby(self.id_col)['PRC'].shift(-self.dt) # Denna rad intressant
@@ -331,8 +234,19 @@ class FactorInvestingModel():
 
         df_filtered['Excess_return'] = df_filtered['Return_ahead'] - df_filtered['Mean_return_ahead']
 
-        lower_bound = np.percentile(df_filtered['Excess_return'], 1)  # Omformaterar högstavärdena av datan för att minska outliers
-        upper_bound = np.percentile(df_filtered['Excess_return'], 99)
+        # PATCH (Bugg 7): Winsorisering ska använda TRÄNINGSDATAS percentiler också för test.
+        # Att räkna ut percentiler på testdata är information leak — testset blir "renare"
+        # än det skulle vara out-of-sample i praktiken. Vi sparar bounds vid träning och
+        # återanvänder dem vid test.
+        if test == False:
+            lower_bound = np.percentile(df_filtered['Excess_return'], 1)
+            upper_bound = np.percentile(df_filtered['Excess_return'], 99)
+            self._winsor_lower = lower_bound
+            self._winsor_upper = upper_bound
+        else:
+            # Använd träningens bounds; om de saknas (defensiv kod), räkna ut dem från test
+            lower_bound = getattr(self, '_winsor_lower', np.percentile(df_filtered['Excess_return'], 1))
+            upper_bound = getattr(self, '_winsor_upper', np.percentile(df_filtered['Excess_return'], 99))
 
         df_filtered["Excess_return"] = df_filtered["Excess_return"].clip(lower=lower_bound, upper=upper_bound)
 
@@ -354,7 +268,6 @@ class FactorInvestingModel():
         y_return = []
         y_price = []
         y_price_ahead = []
-        row_dates = []
 
         failures = {p: 0 for p in self.parameters}
 
@@ -367,7 +280,10 @@ class FactorInvestingModel():
             n += 1
 
             if all(isinstance(x, float) for x in X_list):
-                y_e = self._convertToFloat(getattr(row, 'Excess_return')) # Target: relativ framtida avkastning på vanlig decimalskala
+                # PATCH (Bugg 9): Tränar direkt på Excess_return istället för log(1+x).
+                # Detta gör tränings- och test-targetet konsistent med predictions-utgången
+                # och slipper edge case där Excess_return < -1 ger log av negativt tal.
+                y_e = self._convertToFloat(getattr(row, 'Excess_return'))
                 y_r = self._convertToFloat(getattr(row, 'Return_ahead'))
                 y_p = self._convertToFloat(getattr(row, 'PRC'))
                 y_pa = self._convertToFloat(getattr(row, 'PRC_ahead'))
@@ -385,7 +301,6 @@ class FactorInvestingModel():
                     y_return.append(y_r)
                     y_price.append(y_p)
                     y_price_ahead.append(y_pa)
-                    row_dates.append(getattr(row, self.date_col))
             else:
                 for i, p in enumerate(failures.keys()):
                     if isinstance(X_list[i], str):
@@ -401,7 +316,6 @@ class FactorInvestingModel():
             self.test_y = np.asarray(y_excess, dtype=float) # Korrekt förutsägelse är excess
             self.test_return = np.asarray(y_return, dtype=float)
             self.test_meta = meta
-            self.test_dates = np.asarray(row_dates)
         else:
             X = np.asarray(X)
             X.reshape(1,-1)
@@ -411,7 +325,6 @@ class FactorInvestingModel():
             self.float_y = np.asarray(y_excess, dtype=float) # Tränar på excess
             self.float_return = np.asarray(y_return, dtype=float)
             self.float_meta = meta
-            self.float_dates = np.asarray(row_dates)
             self.data_points = self.float_X.shape[0]
             self.trained_months = num_months
 
@@ -434,7 +347,7 @@ class FactorInvestingModel():
         y = np.asarray(self.float_y, dtype=float)
 
         alphas = np.logspace(-6, 6, 50) # Skapar olika alpha-värden
-        ridge_cv = RidgeCV(alphas=alphas, cv=self._cv_from_train_dates(), fit_intercept=True) # Testar alphavärdena med 5-fold cross-validation med 5-fold cross-validation
+        ridge_cv = RidgeCV(alphas=alphas, cv=5, fit_intercept=True) # Testar alphavärdena med 5-fold cross-validation med 5-fold cross-validation
         ridge_cv.fit(X, y) # Loopar över alla alphavärden och väljer ut bästa alpha
 
         best_alpha = ridge_cv.alpha_
@@ -476,7 +389,7 @@ class FactorInvestingModel():
         X = np.asarray(self.float_X, dtype=float) 
         y = np.asarray(self.float_y, dtype=float)
 
-        model = LassoCV(cv=self._cv_from_train_dates(), max_iter=10000, random_state=42)
+        model = LassoCV(cv=5)
         model.fit(X, y)
 
         self.model = model
@@ -494,7 +407,7 @@ class FactorInvestingModel():
         y = np.asarray(self.float_y, dtype=float)
 
         l1_ratios = np.linspace(0.01, 1, 10) # Skapar olika l1_ratio-värden
-        model_cv = ElasticNetCV(l1_ratio=l1_ratios, cv=self._cv_from_train_dates(), max_iter=10000, random_state=42) # Testar l1_ratio-värdena med 5-fold cross-validation
+        model_cv = ElasticNetCV(l1_ratio=l1_ratios, cv=5, max_iter=10000, random_state=42) # Testar l1_ratio-värdena med 5-fold cross-validation
         model_cv.fit(X, y) # Loopar över alla l1_ratio-värden och väljer ut bästa l1_ratio
         
         best_alpha = model_cv.alpha_
@@ -603,13 +516,13 @@ class FactorInvestingModel():
 
         self.buildFloatMatrice(test=True)
 
-        y_true_excess = self.test_y      # Relativ framtida avkastning, samma skala som modellen tränas på
-        y_true_return = self.test_return # Faktisk framtida avkastning, används för portföljmått
+        y_true_excess = self.test_y # Return utöver index (vad modellen tränas på)
+        y_true_return = self.test_return
         X = self.test_X
 
+        # PATCH (Bugg 6): Sedan vi nu tränar direkt på Excess_return (utan log-transform)
+        # behöver vi inte längre konvertera prediktionerna med exp(y)-1.
+        # Tränings-y och predicted-y är nu i samma enhet (excess return-space).
         y_pred_excess = self.model.predict(X)
 
-        return y_pred_excess, y_true_excess, y_true_return
-
-
-
+        return y_pred_excess, y_true_excess
