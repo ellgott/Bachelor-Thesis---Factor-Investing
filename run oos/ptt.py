@@ -31,8 +31,8 @@ from FinalTest import build_panel, build_grouped_factors
 # ----------------------------------------------------------------------
 # Inställningar
 # ----------------------------------------------------------------------
-N_PERMUTATIONS = 1000
-RNG = np.random.default_rng(seed=42)
+N_PERMUTATIONS = 10000
+RNG = np.random.default_rng(seed=67)
 
 CRSP_PATH = "Data/crspv1.csv"
 COMP_PATH = "Data/compustatv1.csv"
