@@ -18,11 +18,21 @@ tidsstandardiserade värde.
 Multipel-test-korrigering enligt Benjamini-Hochberg (FDR) och Bonferroni.
 """
 
+"""
+Empirisk validering av IG via kontinuerlig regression.
+"""
+
 import sys
 from pathlib import Path
 
 # Lägg projektroten i sökvägen så vi kan importera FinalTest
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+# Debug — ta bort senare
+print(f"Project root: {PROJECT_ROOT}")
+print(f"FinalTest exists: {(PROJECT_ROOT / 'FinalTest.py').exists()}")
+print(f"sys.path[0]: {sys.path[0]}")
 
 import numpy as np
 import pandas as pd
