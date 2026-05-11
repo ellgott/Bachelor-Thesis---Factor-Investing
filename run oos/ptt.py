@@ -1,50 +1,39 @@
 """
-Empirisk validering av IG via kontinuerlig regression.
+Empirisk validering av IG via regimsplit.
 
-Använder samma datapipeline som FinalTest.py:
-    - build_panel() läser CRSP, Compustat, makrodata, VIX/VVIX
-    - build_grouped_factors() konstruerar de 8 faktorgrupperna (GRP_*)
-    - Faktorerna är tvärsnittligt z-standardiserade per månad inom funktionen
-    - Makrofaktorerna behålls i råform (ingen tvärsnittlig standardisering
-      eftersom de är gemensamma för alla aktier en given månad)
+Använder samma datapipeline som FinalTest.py (build_panel + build_grouped_factors).
 
-För varje par (faktorgrupp × makrofaktor) körs regression:
-    r_LS,t = α + β · z_macro,t + ε_t
+För varje (faktorgrupp, makrofaktor) par:
+    1. Splittra månader i HÖG/LÅG regim baserat på makrofaktorns median.
+    2. Räkna long-short-avkastningen (top 10% minus bot 10%) i varje regim.
+    3. Skillnaden HÖG - LÅG kvantifierar regimberoendet.
+    4. Permutationstest med 1000 permutationer ger p-värde per par.
+    5. Multipel-test-korrigering (Bonferroni och Benjamini-Hochberg FDR).
 
-där r_LS,t är månadsvis long-short-avkastning (top 10% minus bot 10%)
-sorterad på faktorgruppens värde, och z_macro,t är makrofaktorns
-tidsstandardiserade värde.
-
-Multipel-test-korrigering enligt Benjamini-Hochberg (FDR) och Bonferroni.
-"""
-
-"""
-Empirisk validering av IG via kontinuerlig regression.
+Resultat: 8x9 heatmap över regimskillnader och fullständig signifikanstabell.
 """
 
 import sys
 from pathlib import Path
 
 # Lägg projektroten i sökvägen så vi kan importera FinalTest
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
-
-# Debug — ta bort senare
-print(f"Project root: {PROJECT_ROOT}")
-print(f"FinalTest exists: {(PROJECT_ROOT / 'FinalTest.py').exists()}")
-print(f"sys.path[0]: {sys.path[0]}")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np
 import pandas as pd
-import statsmodels.api as sm
+import matplotlib.pyplot as plt
+import seaborn as sns
 from statsmodels.stats.multitest import multipletests
 
-from FinalTest import build_panel, build_grouped_factors, FACTOR_GROUPS
+from FinalTest import build_panel, build_grouped_factors
 
 
 # ----------------------------------------------------------------------
-# Sökvägar (samma som i FinalTest.py)
+# Inställningar
 # ----------------------------------------------------------------------
+N_PERMUTATIONS = 1000
+RNG = np.random.default_rng(seed=42)
+
 CRSP_PATH = "Data/crspv1.csv"
 COMP_PATH = "Data/compustatv1.csv"
 MACRO_PATH = "Data/macro_features.csv"
@@ -55,7 +44,7 @@ SP500_PATH = "Data/sp500_prices_2004_2024.csv"
 
 
 # ----------------------------------------------------------------------
-# Bygg panelen
+# Bygg panelen via FinalTest-pipelinen
 # ----------------------------------------------------------------------
 print("Bygger panel via FinalTest.build_panel()...")
 panel = build_panel(
@@ -71,38 +60,38 @@ panel = build_panel(
 print("\nBygger faktorgrupper...")
 panel, group_cols = build_grouped_factors(panel)
 
-# Framtida 1-månads-avkastning (samma definition som i FinalTest)
 panel = panel.sort_values(["stock_id", "date"])
 panel["ret_next"] = panel.groupby("stock_id")["ret"].shift(-1)
 
 print(f"\nPanel: {len(panel):,} rader, {panel['stock_id'].nunique():,} aktier")
 print(f"Period: {panel['date'].min().date()} till {panel['date'].max().date()}")
-print(f"Faktorgrupper: {group_cols}")
 
 
 # ----------------------------------------------------------------------
-# Lista över makro-/sentimentfaktorer
+# Faktorgrupper och makrofaktorer
 # ----------------------------------------------------------------------
-macro_factors = [
-    "inflation_yoy", "rate_change", "term_spread",
-    "credit_spread", "ip_growth_yoy", "unemployment_change",
-    "VIX", "VVIX", "VVIX_VIX",
-]
-
-available_macros = [m for m in macro_factors if m in panel.columns]
-missing = [m for m in macro_factors if m not in panel.columns]
-if missing:
-    print(f"\nVarning: saknade makrofaktorer: {missing}")
-print(f"Använder {len(available_macros)} makrofaktorer: {available_macros}")
-
 groups = ["GRP_SIZE", "GRP_REVERSAL", "GRP_LIQUIDITY", "GRP_VALUE",
           "GRP_MOMENTUM", "GRP_QUALITY", "GRP_GROWTH", "GRP_RISK"]
 groups = [g for g in groups if g in panel.columns]
-print(f"Använder {len(groups)} faktorgrupper: {groups}")
+group_labels = [g.replace("GRP_", "") for g in groups]
+
+macros = ["VIX", "VVIX", "VVIX_VIX", "credit_spread", "term_spread",
+          "inflation_yoy", "rate_change", "ip_growth_yoy", "unemployment_change"]
+macros = [m for m in macros if m in panel.columns]
+
+missing = [m for m in ["VIX", "VVIX", "VVIX_VIX", "credit_spread", "term_spread",
+                       "inflation_yoy", "rate_change", "ip_growth_yoy",
+                       "unemployment_change"] if m not in panel.columns]
+if missing:
+    print(f"\nVarning: saknade makrofaktorer: {missing}")
+
+print(f"\n{len(groups)} faktorgrupper, {len(macros)} makrofaktorer "
+      f"= {len(groups)*len(macros)} par totalt")
 
 
 # ----------------------------------------------------------------------
-# Long-short-avkastning per månad för varje faktorgrupp
+# Long-short-avkastning per månad för varje faktor
+# (gör detta en gång och återanvänd)
 # ----------------------------------------------------------------------
 def long_short_returns(panel, factor_col, min_stocks=30):
     rets = []
@@ -116,45 +105,75 @@ def long_short_returns(panel, factor_col, min_stocks=30):
     return pd.DataFrame(rets, columns=["date", "ls_ret"])
 
 
-print("\nBeräknar long-short-avkastningar per faktorgrupp...")
+print("\nBeräknar long-short-avkastning per faktor...")
 ls_by_factor = {}
-for g in groups:
-    ls = long_short_returns(panel, g)
-    ls_by_factor[g] = ls
-    print(f"  {g}: {len(ls)} månader")
+for g, label in zip(groups, group_labels):
+    ls_by_factor[label] = long_short_returns(panel, g)
+    print(f"  {label}: {len(ls_by_factor[label])} månader")
 
 
 # ----------------------------------------------------------------------
-# Regression r_LS,t = α + β · z_macro,t + ε_t
+# Permutationstest
 # ----------------------------------------------------------------------
-print("\nKör regression för varje par...")
+def permutation_pvalue(ls_returns, regime_labels, n=N_PERMUTATIONS):
+    obs_diff = ls_returns[regime_labels].mean() - ls_returns[~regime_labels].mean()
+    obs_abs = abs(obs_diff)
+    permuted_diffs = np.empty(n)
+    labels = regime_labels.copy()
+    for i in range(n):
+        RNG.shuffle(labels)
+        d = ls_returns[labels].mean() - ls_returns[~labels].mean()
+        permuted_diffs[i] = abs(d)
+    p = np.mean(permuted_diffs >= obs_abs)
+    return obs_diff, p
+
+
+# ----------------------------------------------------------------------
+# Bygg matriser och kör permutationstest för alla par
+# ----------------------------------------------------------------------
+diff_matrix = pd.DataFrame(index=group_labels, columns=macros, dtype=float)
+high_matrix = pd.DataFrame(index=group_labels, columns=macros, dtype=float)
+low_matrix = pd.DataFrame(index=group_labels, columns=macros, dtype=float)
+
 results = []
 
-for s in available_macros:
+print(f"\nKör permutationstest ({N_PERMUTATIONS} permutationer per par)...")
+for s in macros:
     monthly_s = panel.groupby("date")[s].first().dropna()
-    if monthly_s.std() < 1e-10:
-        continue
-    z_macro = (monthly_s - monthly_s.mean()) / monthly_s.std()
+    median_s = monthly_s.median()
+    high_dates = set(monthly_s[monthly_s >= median_s].index)
+    low_dates = set(monthly_s[monthly_s < median_s].index)
 
-    for g in groups:
-        ls = ls_by_factor[g].dropna()
-        merged = ls.merge(z_macro.rename("z_macro"),
-                          left_on="date", right_index=True)
-        if len(merged) < 30:
+    for g_label in group_labels:
+        ls = ls_by_factor[g_label].dropna()
+
+        # Matcha datum mot makrofaktor
+        ls = ls[ls["date"].isin(monthly_s.index)]
+        if len(ls) < 30:
             continue
 
-        X = sm.add_constant(merged["z_macro"].values)
-        y = merged["ls_ret"].values
-        model = sm.OLS(y, X).fit()
+        rets = ls["ls_ret"].values
+        labels = ls["date"].isin(high_dates).values
+
+        # Räkna regimskillnaden
+        high_ret = rets[labels].mean()
+        low_ret = rets[~labels].mean()
+        diff = high_ret - low_ret
+
+        diff_matrix.loc[g_label, s] = diff
+        high_matrix.loc[g_label, s] = high_ret
+        low_matrix.loc[g_label, s] = low_ret
+
+        # Permutationstest
+        _, p = permutation_pvalue(rets, labels)
 
         results.append({
-            "Faktor": g.replace("GRP_", ""),
+            "Faktor": g_label,
             "Makrofaktor": s,
-            "beta": model.params[1],
-            "t_stat": model.tvalues[1],
-            "p_värde": model.pvalues[1],
-            "R2": model.rsquared,
-            "n_obs": len(merged),
+            "Hög": high_ret,
+            "Låg": low_ret,
+            "Skillnad": diff,
+            "p_värde": p,
         })
 
 results_df = pd.DataFrame(results)
@@ -173,37 +192,84 @@ results_df["sig_fdr_05"] = results_df["p_fdr"] < 0.05
 results_df["sig_fdr_10"] = results_df["p_fdr"] < 0.10
 results_df["sig_bonferroni"] = results_df["p_bonferroni"] < 0.05
 
-results_df.to_csv("ig_regression_finaldata.csv", index=False)
+
+# ----------------------------------------------------------------------
+# Spara CSV
+# ----------------------------------------------------------------------
+diff_matrix.to_csv("regime_diff_matrix.csv")
+high_matrix.to_csv("regime_high_matrix.csv")
+low_matrix.to_csv("regime_low_matrix.csv")
+results_df.to_csv("regime_permutation_test.csv", index=False)
+
+
+# ----------------------------------------------------------------------
+# Heatmap
+# ----------------------------------------------------------------------
+fig, ax = plt.subplots(figsize=(11, 6))
+sentiment_labels = [s.replace("_", " ") for s in macros]
+diff_pct = diff_matrix.astype(float) * 100
+vmax = np.nanmax(np.abs(diff_pct.values))
+
+sns.heatmap(diff_pct, ax=ax, cmap="RdBu_r", center=0,
+            vmin=-vmax, vmax=vmax,
+            annot=True, fmt="+.2f", annot_kws={"size": 9},
+            xticklabels=sentiment_labels, yticklabels=group_labels,
+            cbar_kws={"label": "Skillnad i månadsvis L/S-avkastning [%]"})
+
+ax.set_title("Regimberoende per faktorgrupp och makro-/sentimentfaktor\n"
+             "(skillnad i long-short-avkastning mellan hög- och låg-regim)")
+ax.set_xlabel("Makro-/sentimentfaktor (regimsplit på medianvärde)")
+ax.set_ylabel("Faktorgrupp")
+plt.xticks(rotation=30, ha="right")
+plt.tight_layout()
+plt.savefig("regime_dependence_all.png", dpi=150, bbox_inches="tight")
+plt.close()
 
 
 # ----------------------------------------------------------------------
 # Sammanfattning
 # ----------------------------------------------------------------------
+abs_diff_pct = results_df["Skillnad"].abs().values * 100
+mean_abs = abs_diff_pct.mean()
+max_abs = abs_diff_pct.max()
 n_total = len(results_df)
+n_above_03 = (abs_diff_pct > 0.3).sum()
+n_above_05 = (abs_diff_pct > 0.5).sum()
+
+sign_flips = sum(1 for _, row in results_df.iterrows()
+                 if not np.isnan(row["Hög"]) and not np.isnan(row["Låg"])
+                 and row["Hög"] * row["Låg"] < 0)
+
+max_idx = results_df["Skillnad"].abs().idxmax()
+max_pair = results_df.loc[max_idx]
+
 print("\n" + "=" * 75)
-print("KONTINUERLIG REGRESSION MED MULTIPEL-TEST-KORRIGERING")
+print("REGIMSPLIT + PERMUTATIONSTEST MED MULTIPEL-TEST-KORRIGERING")
 print("(baserat på FinalTest-datapipelinen)")
 print("=" * 75)
-print(f"Antal par totalt:                                    {n_total}")
-print(f"Förväntat falska positiva under H0 vid α=0.05:       {n_total*0.05:.1f}")
+print(f"Antal par totalt:                          {n_total}")
+print(f"Genomsnittlig |skillnad|:                  {mean_abs:.3f} % per månad")
+print(f"Maximal |skillnad|:                        {max_abs:.3f} % per månad")
+print(f"Par med |skillnad| > 0.3 %:                {n_above_03} av {n_total}")
+print(f"Par med |skillnad| > 0.5 %:                {n_above_05} av {n_total}")
+print(f"Par där faktorn byter tecken:              {sign_flips} av {n_total}")
+print(f"Starkaste regimberoende: {max_pair['Faktor']} x {max_pair['Makrofaktor']} "
+      f"({max_pair['Skillnad']*100:+.2f} %)")
 print()
-print(f"Signifikanta utan korrigering (p < 0.05):            {results_df['sig_raw'].sum()}")
-print(f"Signifikanta efter Bonferroni:                       {results_df['sig_bonferroni'].sum()}")
-print(f"Signifikanta efter FDR < 0.05:                       {results_df['sig_fdr_05'].sum()}")
-print(f"Signifikanta efter FDR < 0.10:                       {results_df['sig_fdr_10'].sum()}")
+print(f"Förväntat falska positiva under H0 vid α=0.05:  {n_total*0.05:.1f}")
+print(f"Signifikanta utan korrigering (p < 0.05):       {results_df['sig_raw'].sum()}")
+print(f"Signifikanta efter Bonferroni:                  {results_df['sig_bonferroni'].sum()}")
+print(f"Signifikanta efter FDR < 0.05:                  {results_df['sig_fdr_05'].sum()}")
+print(f"Signifikanta efter FDR < 0.10:                  {results_df['sig_fdr_10'].sum()}")
 print("=" * 75)
 
-sig = results_df[results_df["sig_fdr_10"]].sort_values("p_värde")
+# Topp signifikanta par efter FDR < 0.05
+sig = results_df[results_df["sig_fdr_05"]].sort_values("p_värde")
 if len(sig) > 0:
-    print(f"\nSignifikanta par efter FDR-korrigering (p_fdr < 0.10):")
-    print(sig[["Faktor", "Makrofaktor", "beta", "t_stat", "p_värde",
-              "p_fdr", "R2"]].to_string(
+    print(f"\nSignifikanta par efter FDR < 0.05:")
+    print(sig[["Faktor", "Makrofaktor", "Skillnad",
+              "p_värde", "p_fdr", "p_bonferroni"]].to_string(
         index=False, float_format=lambda v: f"{v:+.4f}"))
 
-print("\nDe 10 lägsta rå p-värdena:")
-top = results_df.nsmallest(10, "p_värde")
-print(top[["Faktor", "Makrofaktor", "beta", "t_stat", "p_värde",
-          "p_fdr", "p_bonferroni"]].to_string(
-    index=False, float_format=lambda v: f"{v:+.4f}"))
-
-print("\nFil sparad: ig_regression_finaldata.csv")
+print("\nFiler: regime_dependence_all.png, regime_diff_matrix.csv, "
+      "regime_permutation_test.csv")
