@@ -122,11 +122,11 @@ sns.heatmap(diff_pct, ax=ax, cmap="RdBu_r", center=0,
             vmin=-vmax, vmax=vmax,
             annot=True, fmt="+.2f", annot_kws={"size": 9},
             xticklabels=sentiment_labels, yticklabels=groups,
-            cbar_kws={"label": "Skillnad i månadsvis L/S-avkastning [pp]"})
+            cbar_kws={"label": "Skillnad i månadsvis L/S-avkastning [%]"})
 
-ax.set_title("Regimberoende per faktorgrupp och makro-/sentimentvariabel\n"
+ax.set_title("Regimberoende per faktorgrupp och makro-/sentimentfaktor\n"
              "(skillnad i long-short-avkastning mellan hög- och låg-regim)")
-ax.set_xlabel("Makro-/sentimentvariabel (regimsplit på medianvärde)")
+ax.set_xlabel("Makro-/sentimentfaktor (regimsplit på medianvärde)")
 ax.set_ylabel("Faktorgrupp")
 plt.xticks(rotation=30, ha="right")
 plt.tight_layout()
@@ -163,12 +163,12 @@ print("\n" + "=" * 65)
 print("SAMMANFATTNING")
 print("=" * 65)
 print(f"Antal par (faktor × sentiment):           {n_total}")
-print(f"Genomsnittlig |skillnad|:                 {mean_abs:.3f} pp/månad")
-print(f"Maximal |skillnad|:                       {max_abs:.3f} pp/månad")
-print(f"Par med |skillnad| > 0.3 pp:              {n_above_03} av {n_total}")
-print(f"Par med |skillnad| > 0.5 pp:              {n_above_05} av {n_total}")
+print(f"Genomsnittlig |skillnad|:                 {mean_abs:.3f} % per månad")
+print(f"Maximal |skillnad|:                       {max_abs:.3f} % per månad")
+print(f"Par med |skillnad| > 0.3 %:              {n_above_03} av {n_total}")
+print(f"Par med |skillnad| > 0.5 %:              {n_above_05} av {n_total}")
 print(f"Par där faktorn byter tecken mellan regimer: {sign_flips} av {n_total}")
-print(f"Starkaste regimberoende: {max_pair[0]} × {max_pair[1].replace('z_', '')} ({max_val:+.2f} pp)")
+print(f"Starkaste regimberoende: {max_pair[0]} x {max_pair[1].replace('z_', '')} ({max_val:+.2f} %)")
 print("=" * 65)
 
 print("\nFiler: regime_dependence_all.png, regime_diff_matrix.csv, "
