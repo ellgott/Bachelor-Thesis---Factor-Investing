@@ -20,14 +20,14 @@ Multipel-test-korrigering enligt Benjamini-Hochberg (FDR) och Bonferroni.
 
 import sys
 from pathlib import Path
+
+# Lägg projektroten i sökvägen så vi kan importera FinalTest
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
 from statsmodels.stats.multitest import multipletests
-
-# Importera datapipelinen från FinalTest
-sys.path.append(str(Path(__file__).resolve().parent))
-sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from FinalTest import build_panel, build_grouped_factors, FACTOR_GROUPS
 
@@ -72,7 +72,6 @@ print(f"Faktorgrupper: {group_cols}")
 
 # ----------------------------------------------------------------------
 # Lista över makro-/sentimentfaktorer
-# (samma som FactorModel.MACRO_FACTORS + SENTIMENT_FACTORS i FinalTest)
 # ----------------------------------------------------------------------
 macro_factors = [
     "inflation_yoy", "rate_change", "term_spread",
@@ -80,7 +79,6 @@ macro_factors = [
     "VIX", "VVIX", "VVIX_VIX",
 ]
 
-# Kontrollera vilka som finns i panelen
 available_macros = [m for m in macro_factors if m in panel.columns]
 missing = [m for m in macro_factors if m not in panel.columns]
 if missing:
@@ -118,14 +116,12 @@ for g in groups:
 
 # ----------------------------------------------------------------------
 # Regression r_LS,t = α + β · z_macro,t + ε_t
-# Makrofaktorn standardiseras över tid (samma princip som FinalTest)
 # ----------------------------------------------------------------------
 print("\nKör regression för varje par...")
 results = []
 
 for s in available_macros:
     monthly_s = panel.groupby("date")[s].first().dropna()
-    # Tidsstandardisera (subtrahera medel, dela med std över tid)
     if monthly_s.std() < 1e-10:
         continue
     z_macro = (monthly_s - monthly_s.mean()) / monthly_s.std()
@@ -187,7 +183,6 @@ print(f"Signifikanta efter FDR < 0.05:                       {results_df['sig_fd
 print(f"Signifikanta efter FDR < 0.10:                       {results_df['sig_fdr_10'].sum()}")
 print("=" * 75)
 
-# Visa signifikanta par efter FDR 10%
 sig = results_df[results_df["sig_fdr_10"]].sort_values("p_värde")
 if len(sig) > 0:
     print(f"\nSignifikanta par efter FDR-korrigering (p_fdr < 0.10):")
@@ -195,7 +190,6 @@ if len(sig) > 0:
               "p_fdr", "R2"]].to_string(
         index=False, float_format=lambda v: f"{v:+.4f}"))
 
-# Top 10 efter rå p
 print("\nDe 10 lägsta rå p-värdena:")
 top = results_df.nsmallest(10, "p_värde")
 print(top[["Faktor", "Makrofaktor", "beta", "t_stat", "p_värde",
