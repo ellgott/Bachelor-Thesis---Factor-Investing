@@ -1,22 +1,26 @@
 """
-Permutationstest för regimberoende.
-
-Antagande under nollhypotesen H0: regim-labels är slumpmässiga
-(makrofaktorn säger inget om long-short-avkastningen).
+Permutationstest för regimberoende, med korrigering för multipel testning.
 
 Procedur per par (faktor × makrofaktor):
     1. Räkna observerat |Δ| = |r_hög - r_låg|
     2. Permutera regim-labels N=1000 gånger, räkna |Δ| för varje
     3. p-värde = andel permutationer med |Δ_permuterad| >= |Δ_observerad|
 
-Output: andel par med p < 0.05, dvs där den observerade skillnaden är
-för stor för att förklaras av slump.
+Multipel testning:
+    Eftersom 72 tester görs förväntas ~3.6 falska positiva vid p < 0.05
+    enbart av slump. För att kontrollera detta rapporteras p-värden efter
+    två korrigeringar:
+        - Bonferroni: strängast, justerad tröskel 0.05/72 = 0.00069
+        - Benjamini-Hochberg (FDR): kontrollerar förväntad andel falska
+          positiva bland de signifikanta. Standard i moderna empiriska
+          studier med många hypoteser.
 """
 
 import sys
 from pathlib import Path
 import numpy as np
 import pandas as pd
+from statsmodels.stats.multitest import multipletests
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from V1.Parametrar_enum import Groups_Tom
@@ -26,7 +30,7 @@ RNG = np.random.default_rng(seed=42)
 
 
 # ----------------------------------------------------------------------
-# Ladda data (samma som tidigare)
+# Ladda data
 # ----------------------------------------------------------------------
 DATA_FILE = Path(__file__).parent.parent / "Data" / "Dataframes" / "merged_df_with_z_vb.parquet"
 df = pd.read_parquet(DATA_FILE)
@@ -53,7 +57,7 @@ sentiments = ["z_VIX", "z_VVIX", "z_VVIX_VIX", "z_credit_spread",
 
 
 # ----------------------------------------------------------------------
-# Räkna long-short-avkastningar per månad (en gång per faktor)
+# Long-short-avkastningar per månad
 # ----------------------------------------------------------------------
 def long_short_returns(df, factor_col):
     rets = []
@@ -76,11 +80,6 @@ print("Klart.\n")
 # Permutationstest
 # ----------------------------------------------------------------------
 def permutation_pvalue(ls_returns, regime_labels, n=N_PERMUTATIONS):
-    """
-    ls_returns: array av månadsvisa L/S-avkastningar
-    regime_labels: array av samma längd, bool eller 0/1 (hög=1, låg=0)
-    Returnerar (observerad_diff, p-värde)
-    """
     obs_diff = ls_returns[regime_labels].mean() - ls_returns[~regime_labels].mean()
     obs_abs = abs(obs_diff)
 
@@ -103,7 +102,6 @@ for s in sentiments:
 
     for g in groups:
         ls = ls_by_factor[g].dropna()
-        # Matcha datum
         merged = ls.merge(monthly_s.rename("sent"), left_on="date", right_index=True)
         if len(merged) < 30:
             continue
@@ -115,6 +113,26 @@ for s in sentiments:
                         "Diff_pp": diff * 100, "p_värde": p})
 
 results_df = pd.DataFrame(results)
+
+
+# ----------------------------------------------------------------------
+# Korrigering för multipel testning
+# ----------------------------------------------------------------------
+pvals = results_df["p_värde"].values
+
+# Bonferroni
+_, p_bonf, _, _ = multipletests(pvals, alpha=0.05, method="bonferroni")
+results_df["p_bonferroni"] = p_bonf
+
+# Benjamini-Hochberg (FDR)
+_, p_fdr, _, _ = multipletests(pvals, alpha=0.05, method="fdr_bh")
+results_df["p_fdr"] = p_fdr
+
+# Booleanska signifikansflaggor
+results_df["sig_raw"] = results_df["p_värde"] < 0.05
+results_df["sig_bonferroni"] = results_df["p_bonferroni"] < 0.05
+results_df["sig_fdr"] = results_df["p_fdr"] < 0.05
+
 results_df.to_csv("permutation_test.csv", index=False)
 
 
@@ -122,24 +140,36 @@ results_df.to_csv("permutation_test.csv", index=False)
 # Sammanfattning
 # ----------------------------------------------------------------------
 n_total = len(results_df)
-n_sig_05 = (results_df["p_värde"] < 0.05).sum()
-n_sig_01 = (results_df["p_värde"] < 0.01).sum()
+n_raw = results_df["sig_raw"].sum()
+n_bonf = results_df["sig_bonferroni"].sum()
+n_fdr = results_df["sig_fdr"].sum()
 
-print("\n" + "=" * 65)
-print(f"PERMUTATIONSTEST ({N_PERMUTATIONS} permutationer per par)")
-print("=" * 65)
-print(f"Antal par totalt:                        {n_total}")
-print(f"Par med p < 0.05 (signifikant 5%):      {n_sig_05} av {n_total} "
-      f"({100*n_sig_05/n_total:.1f}%)")
-print(f"Par med p < 0.01 (signifikant 1%):      {n_sig_01} av {n_total} "
-      f"({100*n_sig_01/n_total:.1f}%)")
-print(f"Förväntat under H0 (slump) vid 5%:      {n_total * 0.05:.1f}")
-print(f"Förväntat under H0 (slump) vid 1%:      {n_total * 0.01:.1f}")
-print("=" * 65)
+print("\n" + "=" * 70)
+print(f"PERMUTATIONSTEST MED MULTIPEL-TEST-KORRIGERING")
+print("=" * 70)
+print(f"Antal par totalt:                                    {n_total}")
+print(f"Förväntat antal falska positiva under H0 vid α=0.05: {n_total*0.05:.1f}")
+print()
+print(f"Signifikanta utan korrigering (p < 0.05):           {n_raw}")
+print(f"Signifikanta efter Bonferroni (p_bonf < 0.05):      {n_bonf}")
+print(f"Signifikanta efter Benjamini-Hochberg FDR < 0.05:   {n_fdr}")
+print("=" * 70)
 
-# Visa topp 10 starkaste effekter
-print("\nDe 10 mest signifikanta paren:")
+# Visa de signifikanta paren under FDR-korrigering
+fdr_significant = results_df[results_df["sig_fdr"]].sort_values("p_värde")
+if len(fdr_significant) > 0:
+    print("\nSignifikanta par efter FDR-korrigering (p_fdr < 0.05):")
+    print(fdr_significant[["Faktor", "Sentiment", "Diff_pp",
+                          "p_värde", "p_fdr", "p_bonferroni"]].to_string(
+        index=False, float_format=lambda v: f"{v:+.4f}"))
+else:
+    print("\nInga par överlever FDR-korrigering vid 5%-nivå.")
+
+# Top 10 efter rå p
+print("\nDe 10 lägsta rå p-värdena:")
 top = results_df.nsmallest(10, "p_värde")
-print(top.to_string(index=False, float_format=lambda v: f"{v:+.3f}"))
+print(top[["Faktor", "Sentiment", "Diff_pp",
+           "p_värde", "p_fdr", "p_bonferroni"]].to_string(
+    index=False, float_format=lambda v: f"{v:+.4f}"))
 
-print("\nFil sparad: permutation_test.csv")
+print("\nFil sparad: permutation_test.csv (med kolumner p_värde, p_fdr, p_bonferroni)")
